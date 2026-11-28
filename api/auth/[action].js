@@ -47,7 +47,8 @@ async function request(req, res) {
     const exp = new Date(Date.now() + TOKEN_MINUTES * 60_000).toISOString();
     await q`INSERT INTO login_tokens (token_hash, email, expires_at) VALUES (${sha256(token)}, ${email}, ${exp})`;
     const link = `${APP_URL()}/signin?token=${token}`;   // a page, not the API: opening it consumes nothing
-    await sendMail({ to: email, from: FROM_NOREPLY(), ...signInEmail({ link, minutes: TOKEN_MINUTES }) });
+    const firstTime = !(await q`SELECT 1 FROM owners WHERE email = ${email}`).length;   // first-timers also get the next steps
+    await sendMail({ to: email, from: FROM_NOREPLY(), ...signInEmail({ link, minutes: TOKEN_MINUTES, firstTime }) });
   }, 'sign-in mail');
   return json(res, 200, { ok: true });
 }

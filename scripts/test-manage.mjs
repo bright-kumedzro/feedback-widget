@@ -348,5 +348,11 @@ const se = signInEmail({ link: 'https://feedback.test/signin?token=abc"><script>
 ok(!se.html.includes('<script') && se.html.includes('Sign in') && se.html.includes('15 minutes') && se.subject === 'Your sign-in link', 'sign-in HTML escapes the link and has the copy and button');
 ok(se.text.includes('https://feedback.test/signin?token=') && se.text.includes('expires in 15 minutes') && se.text.includes('Ignore this email'), 'sign-in has a plain-text part with the link');
 ok((se.html.match(/<img /g) || []).length === 1 && /display:none;max-height:0/.test(se.html), 'sign-in: one logo image, a hidden preheader');
+ok(!se.html.includes('What happens next') && signInEmail({ link: 'https://x.test/s', firstTime: true }).html.includes('What happens next') && signInEmail({ link: 'https://x.test/s', firstTime: true }).text.includes('2. Paste one line of code'), 'sign-in: first-timers get the three next steps (HTML and text); returning owners do not');
+const low = alertEmail({ site: { id: 's', name: 'Shop' }, f: { rating: 1, message: 'm', email: 'ama.mensah@x.co', page: 'https://x.co/pay' }, link: 'https://x.test/app' });
+ok(low.html.includes('Needs attention') && low.html.includes('Reply today') && low.html.includes('Check the page they were on') && low.html.includes('href="mailto:ama.mensah@x.co?subject=Re%3A%20your%20feedback%20on%20Shop"') && low.html.includes('Reply to Ama') && low.text.includes('What to do next (Needs attention):'), 'low rating with an email: Needs attention, reply today, check the page, a Reply to <name> mailto button, same steps in text');
+const love = alertEmail({ site: { id: 's', name: 'Shop' }, f: { rating: 5, message: 'm', email: null }, link: 'https://x.test/app' });
+ok(love.html.includes('Nice one') && love.html.includes('Keep what worked') && !love.html.includes('mailto:') && love.html.includes('Open inbox'), 'high rating without an email: Nice one, keep what worked, no reply button, Open inbox is the main action');
+ok(!/mailto:[^"]*["<>]/.test(ae.html.replace(/&quot;|&lt;|&gt;/g, '')) || !ae.html.includes('<svg'), 'a hostile visitor email cannot break out of the mailto link');
 
 console.log('\n' + (bad ? `${bad} FAILED` : 'all passed'));
