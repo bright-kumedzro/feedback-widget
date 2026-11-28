@@ -1,0 +1,158 @@
+/* The dashboard API. One function, routed by path:
+     GET    /api/owner/me
+     GET    /api/owner/sites                      POST /api/owner/sites {name, domains}
+     GET    /api/owner/sites/:id                  PATCH {name?, domains?, theme?, alert_email?}   DELETE
+     GET    /api/owner/sites/:id/feedback?status=&rating=&before=&limit=
+     GET    /api/owner/sites/:id/export.csv?status=&rating=
+     PATCH  /api/owner/feedback/:id {status}      DELETE /api/owner/feedback/:id
+   Every route needs a valid session, and every query is scoped to sites the signed-in owner is a member of. */
+import { randomBytes } from 'node:crypto';
+import { db } from '../../lib/db.js';
+import { json, readBody, sameOriginJson, clean } from '../../lib/http.js';
+import { getOwner } from '../../lib/auth.js';
+import { normDomains, sanitizeTheme, planOf, monthKey } from '../../lib/site.js';
+import { toCsv } from '../../lib/csv.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_SITES = 20;
+
+export default async function handler(req, res) {
+  try {
+    const owner = await getOwner(req);
+    if (!owner) return json(res, 401, { error: 'sign in' });
+    const mutating = req.method !== 'GET' && req.method !== 'HEAD';
+    if (mutating && !sameOriginJson(req)) return json(res, 403, { error: 'forbidden' });
+    const q = await db();
+    const path = new URL(req.url, 'http://x').pathname.replace(/^\/api\/owner\/?/, '').split('/').filter(Boolean);
+    const [a, id, b] = path;
+    const m = req.method;
+
+    if (a === 'me' && !id && m === 'GET') return json(res, 200, { email: owner.email });
+
+    if (a === 'sites' && !id) {
+      if (m === 'GET') return json(res, 200, { sites: await listSites(q, owner.id) });
+      if (m === 'POST') return await createSite(q, owner, req, res);
+    }
+    if (a === 'sites' && id) {
+      if (!UUID.test(id)) return json(res, 404, { error: 'not found' });
+      if (!b) {
+        if (m === 'GET') return await getSite(q, owner, id, res);
+        if (m === 'PATCH') return await patchSite(q, owner, id, req, res);
+        if (m === 'DELETE') {
+          const r = await q`DELETE FROM sites WHERE id = ${id} AND id IN (SELECT site_id FROM site_members WHERE owner_id = ${owner.id}) RETURNING id`;
+          return r.length ? json(res, 200, { ok: true }) : json(res, 404, { error: 'not found' });
+        }
+      }
+      if (b === 'feedback' && m === 'GET') return await listFeedback(q, owner, id, req, res);
+      if (b === 'export.csv' && m === 'GET') return await exportCsv(q, owner, id, req, res);
+    }
+    if (a === 'feedback' && id && !b && UUID.test(id)) {
+      if (m === 'PATCH') {
+        const status = readBody(req, 200)?.status;
+        if (status !== 'new' && status !== 'done') return json(res, 400, { error: 'status' });
+        const r = await q`UPDATE feedback SET status = ${status}
+          WHERE id = ${id} AND site_id IN (SELECT site_id FROM site_members WHERE owner_id = ${owner.id}) RETURNING id, status`;
+        return r.length ? json(res, 200, r[0]) : json(res, 404, { error: 'not found' });
+      }
+      if (m === 'DELETE') {
+        const r = await q`DELETE FROM feedback WHERE id = ${id} AND site_id IN (SELECT site_id FROM site_members WHERE owner_id = ${owner.id}) RETURNING id`;
+        return r.length ? json(res, 200, { ok: true }) : json(res, 404, { error: 'not found' });
+      }
+    }
+    return json(res, 404, { error: 'not found' });
+  } catch (e) {
+    console.error('owner api error', e?.code || e?.message || 'unknown');
+    return json(res, e?.code === 'NO_DB' || e?.code === 'NO_SECRET' ? 503 : 500, { error: 'unavailable' });
+  }
+}
+
+const monthStart = () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString(); };
+
+async function listSites(q, ownerId) {
+  return q`SELECT s.id, s.name, s.public_key, s.domains, s.plan, s.created_at,
+      (SELECT count(*)::int FROM feedback f WHERE f.site_id = s.id AND f.status = 'new') AS new_count,
+      (SELECT count(*)::int FROM feedback f WHERE f.site_id = s.id) AS total
+    FROM sites s JOIN site_members m ON m.site_id = s.id WHERE m.owner_id = ${ownerId} ORDER BY s.created_at`;
+}
+
+async function mySite(q, ownerId, id) {
+  const [s] = await q`SELECT s.id, s.name, s.public_key, s.domains, s.theme, s.plan, s.alert_email, s.created_at
+    FROM sites s JOIN site_members m ON m.site_id = s.id WHERE s.id = ${id} AND m.owner_id = ${ownerId}`;
+  return s || null;
+}
+
+async function createSite(q, owner, req, res) {
+  const body = readBody(req, 2000);
+  const name = clean(body?.name, 60);
+  const domains = normDomains(body?.domains ?? []);
+  if (!name) return json(res, 400, { error: 'Give the site a name.' });
+  if (!domains) return json(res, 400, { error: 'Domains look wrong. Use hostnames like example.com or *.example.com.' });
+  const [{ n }] = await q`SELECT count(*)::int AS n FROM site_members WHERE owner_id = ${owner.id}`;
+  if (n >= MAX_SITES) return json(res, 400, { error: 'Site limit reached.' });
+  const key = randomBytes(12).toString('base64url');
+  const [s] = await q`INSERT INTO sites (owner_id, public_key, name, domains) VALUES (${owner.id}, ${key}, ${name}, ${domains}::text[])
+    RETURNING id, name, public_key, domains, theme, plan, alert_email, created_at`;
+  await q`INSERT INTO site_members (site_id, owner_id, role) VALUES (${s.id}, ${owner.id}, 'owner')`;
+  return json(res, 201, s);
+}
+
+async function getSite(q, owner, id, res) {
+  const s = await mySite(q, owner.id, id);
+  if (!s) return json(res, 404, { error: 'not found' });
+  const [u] = await q`SELECT count(*)::int AS month FROM feedback WHERE site_id = ${id} AND created_at >= ${monthStart()}`;
+  const [missed] = await q`SELECT COALESCE(sum(n), 0)::int AS n FROM rate WHERE key = ${'cap:' + id + ':' + monthKey()}`;
+  const [c] = await q`SELECT count(*) FILTER (WHERE status = 'new')::int AS new_count, count(*)::int AS total FROM feedback WHERE site_id = ${id}`;
+  return json(res, 200, { ...s, ...c, usage: { month: u.month, cap: planOf(s.plan).month, missed: missed.n } });
+}
+
+async function patchSite(q, owner, id, req, res) {
+  const b = readBody(req, 4000);
+  if (!b) return json(res, 400, { error: 'bad body' });
+  const name = 'name' in b ? clean(b.name, 60) : null;
+  if ('name' in b && !name) return json(res, 400, { error: 'Give the site a name.' });
+  const domains = 'domains' in b ? normDomains(b.domains) : null;
+  if ('domains' in b && !domains) return json(res, 400, { error: 'Domains look wrong. Use hostnames like example.com or *.example.com.' });
+  let theme = null;
+  if ('theme' in b) { theme = sanitizeTheme(b.theme); if (!theme) return json(res, 400, { error: 'Theme has an invalid value.' }); theme = JSON.stringify(theme); }
+  const alert = typeof b.alert_email === 'boolean' ? b.alert_email : null;
+  const r = await q`UPDATE sites SET name = COALESCE(${name}::text, name), domains = COALESCE(${domains}::text[], domains),
+      theme = COALESCE(${theme}::jsonb, theme), alert_email = COALESCE(${alert}::boolean, alert_email)
+    WHERE id = ${id} AND id IN (SELECT site_id FROM site_members WHERE owner_id = ${owner.id})
+    RETURNING id, name, public_key, domains, theme, plan, alert_email`;
+  return r.length ? json(res, 200, r[0]) : json(res, 404, { error: 'not found' });
+}
+
+function filters(req) {
+  const u = new URL(req.url, 'http://x').searchParams;
+  const status = ['new', 'done'].includes(u.get('status')) ? u.get('status') : null;
+  const r = u.get('rating');
+  const rating = /^[1-5]$/.test(r || '') ? Number(r) : null;
+  const before = u.get('before') && !isNaN(Date.parse(u.get('before'))) ? new Date(u.get('before')).toISOString() : null;
+  const limit = Math.min(50, Math.max(1, parseInt(u.get('limit'), 10) || 30));
+  return { status, rating, before, limit };
+}
+
+async function listFeedback(q, owner, id, req, res) {
+  if (!(await mySite(q, owner.id, id))) return json(res, 404, { error: 'not found' });
+  const { status, rating, before, limit } = filters(req);
+  const items = await q`SELECT id, rating, message, email, page_url, browser, os, device, viewport, lang, status, created_at FROM feedback
+    WHERE site_id = ${id} AND (${status}::text IS NULL OR status = ${status}) AND (${rating}::int IS NULL OR rating = ${rating})
+      AND (${before}::timestamptz IS NULL OR created_at < ${before}::timestamptz)
+    ORDER BY created_at DESC LIMIT ${limit}`;
+  const next = items.length === limit ? new Date(items[items.length - 1].created_at).toISOString() : null;
+  return json(res, 200, { items, next });
+}
+
+async function exportCsv(q, owner, id, req, res) {
+  const s = await mySite(q, owner.id, id);
+  if (!s) return json(res, 404, { error: 'not found' });
+  const { status, rating } = filters(req);
+  const rows = await q`SELECT id, rating, message, email, page_url, browser, os, device, viewport, lang, status, created_at FROM feedback
+    WHERE site_id = ${id} AND (${status}::text IS NULL OR status = ${status}) AND (${rating}::int IS NULL OR rating = ${rating})
+    ORDER BY created_at DESC LIMIT 10000`;
+  const file = 'feedback-' + (s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site') + '.csv';
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${file}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).end(toCsv(rows));
+}

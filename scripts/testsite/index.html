@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Test shop (a customer's site)</title>
+  <style>
+    body { font: 16px/1.6 Georgia, serif; margin: 0; background: #fffaf0; color: #2b2118; }
+    main { max-width: 640px; margin: 0 auto; padding: 32px 20px; }
+    h1 { font-size: 34px; margin: 0 0 8px; }
+    button { font: inherit; }
+    .card { border: 1px solid #e6d8c0; border-radius: 10px; padding: 16px; margin: 16px 0; background: #fff; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Kofi's Kente Shop</h1>
+    <p>This page stands in for a customer's website. It embeds the widget from another origin, exactly as a customer would.</p>
+    <div class="card"><b>Kente stole</b><br>GH₵ 450 · <button>Add to cart</button></div>
+    <div class="card"><b>Adinkra tote</b><br>GH₵ 120 · <button>Add to cart</button></div>
+  </main>
+  <script>
+    var p = new URLSearchParams(location.search), s = document.createElement('script');
+    s.src = 'http://localhost:3100/w.js'; s.async = true; s.setAttribute('data-site', p.get('key') || 'demo');
+    if (p.get('color')) s.setAttribute('data-color', p.get('color'));
+    document.body.appendChild(s);
+  </script>
+</body>
+</html>

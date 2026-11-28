@@ -1,0 +1,19 @@
+{
+  "name": "feedback",
+  "private": true,
+  "type": "module",
+  "description": "A floating feedback widget: one line on your site, an inbox for what people say.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/dev.mjs",
+    "test": "node scripts/test.mjs",
+    "e2e": "node scripts/e2e.mjs"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "1.2.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "esbuild": "0.28.2"
+  }
+}
