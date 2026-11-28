@@ -310,13 +310,23 @@ const evil = [
   { font: 'Inter";}body{display:none' }, { font: "Inter'; color:red" }, { font: 'Inter;}' }, { font: 'a'.repeat(41) }, { font: 'Inter\nBold' }, { font: '</style><script>' }, { font: '../x' },
   { radius: '9px;}body{display:none' }, { radius: -1 }, { radius: 29 }, { radius: 1.5 }, { position: 'bottom-right;}x{' }, { position: 'center' }, { mode: 'sepia' }, { icon: '<svg onload=1>' },
   { label: 'x'.repeat(25) }, { title: 'x'.repeat(61) },
+  { nudge: 'wild' }, { nudge: 'Subtle' }, { nudge: '' }, { nudge: true }, { nudge: 1 }, { nudge: ['off'] }, { nudge: null }, { nudge: 'subtle;}body{display:none' }, { nudge: '<img src=x onerror=1>' }, { nudge: 'constructor' }, { nudge: '__proto__' },
+  { teaser: 'x'.repeat(41) }, { teaser: '👋'.repeat(21) },
 ];
 ok(evil.every((t) => sanitizeTheme(t) === null), 'sanitizeTheme rejects CSS-injection colours, fonts with quotes/semicolons/newlines/markup, out-of-range radius and unknown enums (' + evil.length + ' cases)');
 const good = sanitizeTheme({ color: '#ABC', font: 'Plus Jakarta Sans', radius: 14, position: 'top-left', mode: 'dark', icon: 'smile', label: 'Tell us', title: 'Hi' });
 ok(good && good.color === '#aabbcc' && good.font === 'Plus Jakarta Sans' && !('extra' in good), 'valid theme values pass (colour normalised to 6-digit hex)');
 ok(sanitizeTheme({ color: '#33adff', hax: 'x;}' }).hax === undefined, 'unknown keys are dropped');
+for (const n of ['off', 'subtle', 'playful']) ok(sanitizeTheme({ nudge: n }).nudge === n, 'nudge "' + n + '" is accepted');
+ok(sanitizeTheme({ teaser: 'Got a sec? 👋' }).teaser === 'Got a sec? 👋' && sanitizeTheme({ teaser: '' }).teaser === '' && sanitizeTheme({ teaser: 'x'.repeat(40) }).teaser.length === 40, 'teaser: plain text up to 40 characters, empty means the default');
+ok(sanitizeTheme({ teaser: '  hi\n\u0000there  ' }).teaser === 'hithere', 'teaser: control characters are stripped and the ends trimmed');
+// HTML or CSS in a teaser is stored as inert text (the widget only ever sets it with textContent, never innerHTML), and the other fields stay strictly validated
+ok(sanitizeTheme({ teaser: '<img src=x onerror=alert(1)>' }).teaser === '<img src=x onerror=alert(1)>' && sanitizeTheme({ teaser: '</style><script>a' }).teaser === '</style><script>a', 'teaser markup is kept as plain text, never interpreted');
+ok(Object.keys(sanitizeTheme({ nudge: 'off', teaser: 'a', __proto__: { x: 1 } })).sort().join() === 'nudge,teaser', 'only known keys come out');
+const { DEFAULT_THEME } = await import('../lib/site.js');
+ok(DEFAULT_THEME.nudge === 'subtle' && DEFAULT_THEME.teaser === '' && DEFAULT_THEME.title === "How's it going?", 'defaults: subtle nudge, default teaser, warm title');
 const SB1 = await mk(A, 'Theme site', []);
-for (const t of [{ color: 'red;}body{display:none' }, { font: 'Inter";}' }]) {
+for (const t of [{ color: 'red;}body{display:none' }, { font: 'Inter";}' }, { nudge: 'wild' }, { teaser: 'x'.repeat(41) }]) {
   const rr = await api(A, 'sites/' + SB1.id, { method: 'PATCH', body: { theme: t } });
   if (rr.code !== 400) ok(false, 'API should refuse theme ' + JSON.stringify(t));
 }
@@ -324,6 +334,10 @@ ok((await q`SELECT theme FROM sites WHERE id = ${SB1.id}`)[0].theme && JSON.stri
 // the widget file: every theme value is checked again before it touches CSS
 const fs = await import('node:fs');
 const src = fs.readFileSync(new URL('../src/widget.js', import.meta.url), 'utf8');
+ok(/\.tt'\).textContent = String\(theme\.teaser/.test(src) && !/innerHTML\s*=[^;]*teaser/.test(src), 'widget: the teaser text goes in with textContent only');
+const wjs = fs.readFileSync(new URL('../public/w.js', import.meta.url), 'utf8');
+ok(!/\beval\(|new Function|\son[a-z]+=/.test(wjs.replace(/&times;/g, '')) && !/localStorage|sessionStorage|document\.cookie|indexedDB/.test(wjs), 'built widget: no eval, no inline handlers, and no cookies or storage on the host origin');
+ok(!/data-nudge/.test(wjs), 'built widget: no host-controlled nudge timing attribute');
 ok(/\^#\[0-9a-f\]\{6\}\$/i.test(src) && /\^\[A-Za-z0-9 \]\{1,40\}\$/.test(src) && src.includes('encodeURIComponent(f)') && src.includes('Math.min(28') && !/\.innerHTML\s*=\s*[^;]*(theme|cfg|label)/.test(src), 'widget re-validates colour, font and radius, encodes the font URL, and never puts theme text into innerHTML');
 // bulk: ownership across many ids, plus a rate limit
 const SBX = await mk(A, 'Bulk site', []);

@@ -130,7 +130,7 @@ try {
   await page.click('.swatches button[data-color="#7c3aed"]');
   await page.$eval('#c-label', (e) => { e.value = ''; });
   await page.type('#c-label', 'Tell us');
-  await page.$eval('.corners', (e) => e.scrollIntoView({ block: 'center' })); await page.click('.corners button[data-v="bottom-left"]');
+  await page.$eval('.corners', (e) => e.scrollIntoView({ block: 'center' })); await page.click('.corners button[data-v="bottom-left"]'); await page.waitForFunction(() => document.querySelector('.corners button[data-v="bottom-left"]').getAttribute('aria-pressed') === 'true');
   await page.click('.choice[data-v="smile"]');
   await clickText(page, '.wgrid .seg button', 'Dark');
   await page.$eval('#c-radius', (e) => { e.value = 22; e.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -150,7 +150,7 @@ try {
   await page.click('.swatches button[data-color="#7c3aed"]');
   await page.$eval('#c-label', (e) => { e.value = ''; });
   await page.type('#c-label', 'Tell us');
-  await page.$eval('.corners', (e) => e.scrollIntoView({ block: 'center' })); await page.click('.corners button[data-v="bottom-left"]');
+  await page.$eval('.corners', (e) => e.scrollIntoView({ block: 'center' })); await page.click('.corners button[data-v="bottom-left"]'); await page.waitForFunction(() => document.querySelector('.corners button[data-v="bottom-left"]').getAttribute('aria-pressed') === 'true');
   await page.click('.choice[data-v="smile"]');
   await clickText(page, '.wgrid .seg button', 'Dark');
   await page.click('#save-theme');
@@ -174,7 +174,9 @@ try {
   await sleep(300);
   ok(await sr((r) => { const b = r.querySelector('.b'); return !r.querySelector('.p').hidden && b.textContent === 'Feedback by Bright Kumedzro' && b.href === 'https://www.brightkumedzro.com/?ref=feedback-badge' && b.rel === 'noopener' && b.target === '_blank'; }), 'panel opens; badge links to the portfolio in a new tab with rel=noopener');
   ok(await sr((r) => r.querySelector('.go').disabled), 'Send is disabled until there is a rating or a message');
-  ok(await sr((r) => r.activeElement?.classList.contains('rb')), 'focus moves into the panel');
+  ok(await sr((r) => r.activeElement?.classList.contains('ti')), 'focus moves into the panel, onto its heading (no face looks pre-picked)');
+  await cust.keyboard.press('Tab');
+  ok(await sr((r) => r.activeElement?.classList.contains('rb')), 'Tab from the heading reaches the faces');
   await cust.keyboard.press('ArrowRight'); await cust.keyboard.press('ArrowRight'); await cust.keyboard.press('ArrowRight'); await cust.keyboard.press('ArrowRight');
   ok(await sr((r) => r.querySelector('.rb[aria-checked=true]')?.getAttribute('aria-label') === 'Love it' && r.querySelector('.wd').textContent === 'Love it' && !r.querySelector('.go').disabled), 'arrow keys pick a face, its word shows under it and Send enables');
   await cust.keyboard.down('Shift'); await cust.keyboard.press('Tab'); await cust.keyboard.press('Tab'); await cust.keyboard.up('Shift');
@@ -196,7 +198,7 @@ try {
   await sr((r) => new Promise((res) => { const i = setInterval(() => { if (!r.querySelector('.ok').hidden) { clearInterval(i); res(); } }, 50); }));
   await sleep(300);
   await shot(cust, '07-customer-success');
-  ok(await sr((r) => r.querySelector('.ok').innerText.includes('on its way to the team') && !!r.querySelector('.ck')), 'success state: animated check and "on its way to the team"');
+  ok(await sr((r) => (t => t.includes('Thanks!') && t.includes("Kofi's Kente Shop will read this."))(r.querySelector('.ok').innerText) && !!r.querySelector('.ck') && r.querySelectorAll('.pt').length > 0), 'success state: animated check, confetti, "Thanks! <site name> will read this."');
   const alertMail = (await (await fetch(APP + '/__dev/mail')).json()).at(-1);
   ok(alertMail.subject.includes("Kofi's Kente Shop") && alertMail.html.includes('&lt;img') && alertMail.replyTo === 'ama@example.com' && alertMail.html.includes('href="https://www.brightkumedzro.com"'), 'alert email: content escaped, reply-to is the visitor, footer links to the portfolio');
   await sleep(4400);
@@ -581,6 +583,276 @@ try {
     });
   }
   ok(true, 'theme screenshots in out/shots/theme/ (desktop 1440x900, mobile 390x844)');
+
+  // 12b. the attention nudge, the open flow and the dashboard's controls. Real timers except the two long repeats (45 s and 120 s become 9 s and 16 s
+  //      in the page under test: no hook exists in the widget for this, the test just scales those two timers before the page's own scripts run).
+  const mkN = (name, theme) => page.evaluate(async (name, theme) => {
+    const H = { 'Content-Type': 'application/json' };
+    const s = await (await fetch('/api/owner/sites', { method: 'POST', credentials: 'same-origin', headers: H, body: JSON.stringify({ name }) })).json();
+    const p = await fetch('/api/owner/sites/' + s.id, { method: 'PATCH', credentials: 'same-origin', headers: H, body: JSON.stringify({ theme }) });
+    if (!p.ok) throw new Error('theme refused: ' + (await p.text()));
+    return s.public_key;
+  }, name, theme);
+  const kSub = await mkN('Nudge subtle', { nudge: 'subtle' });
+  const kOff = await mkN('Nudge off', { nudge: 'off' });
+  const kPlay = await mkN('Nudge playful', { nudge: 'playful', position: 'top-left' });
+  const HOSTILE = '<img src=x onerror=window.__pwn=1>';
+  const kBl = await mkN('Nudge bottom-left', { nudge: 'subtle', position: 'bottom-left', teaser: HOSTILE });
+  const kLong = await mkN('Nudge long teaser', { nudge: 'subtle', teaser: 'This is a very long teaser text here ok!' });
+  const kDef = await mkN('Nudge defaults', {});   // an older site that never saved a nudge: subtle, default text
+  ok(await page.evaluate(async () => (await (await fetch('/api/owner/sites', { credentials: 'same-origin' })).json()).sites.length) >= 7, 'nudge test sites created through the owner API');
+  const fastTimers = () => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms === 45000 ? 9000 : ms === 120000 ? 16000 : ms, ...a); };
+  const watcher = () => {   // counts how often the launcher starts a wiggle / ring and how often the bubble appears
+    window.__n = { wg: 0, pr: 0, on: 0 };
+    const attach = (h) => {
+      const r = h.shadowRoot, L = r.querySelector('.l'), tz = r.querySelector('.tz'), had = (m, c) => (m.oldValue || '').split(' ').includes(c);
+      new MutationObserver((ms) => ms.forEach((m) => {
+        const c = m.target.classList;
+        if (m.target === L && c.contains('wg') && !had(m, 'wg')) window.__n.wg++;
+        if (m.target === L && c.contains('pr') && !had(m, 'pr') && had(m, 'wg')) window.__n.pr++;
+        if (m.target === tz && c.contains('on') && !had(m, 'on')) window.__n.on++;
+      })).observe(r, { attributes: true, attributeOldValue: true, attributeFilter: ['class'], subtree: true });
+    };
+    new MutationObserver(() => { const h = document.querySelector('[data-feedback-widget]'); if (h && !h.__w) { h.__w = 1; attach(h); } }).observe(document, { childList: true, subtree: true });
+  };
+  const nPage = async (key, o = {}) => {
+    const ctx = await browser.createBrowserContext(), pg = await ctx.newPage();
+    await pg.setViewport(o.vp || { width: 1280, height: 800 });
+    if (o.reduce) await pg.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    await pg.evaluateOnNewDocument(fastTimers); await pg.evaluateOnNewDocument(watcher);
+    if (o.init) await pg.evaluateOnNewDocument(o.init);
+    await pg.goto(`${SITE}/?key=${key}`, { waitUntil: 'networkidle0' });
+    await pg.waitForFunction(() => document.querySelector('[data-feedback-widget]'));
+    pg.close2 = () => ctx.close();
+    return pg;
+  };
+  const W = (pg, fn, ...a) => pg.evaluate(`(${fn})(document.querySelector('[data-feedback-widget]').shadowRoot, ...${JSON.stringify(a)})`);
+  const cnt = (pg) => pg.evaluate(() => ({ ...window.__n }));
+  const bubbleOn = (pg) => pg.waitForFunction(() => document.querySelector('[data-feedback-widget]').shadowRoot.querySelector('.tz').classList.contains('on'), { timeout: 20000 });
+  const bubbleGone = (pg) => pg.waitForFunction(() => document.querySelector('[data-feedback-widget]').shadowRoot.querySelector('.tz').hidden, { timeout: 12000 });
+  const wiggles = (pg, n) => pg.waitForFunction((n) => window.__n.wg >= n, { timeout: 40000 }, n);
+
+  // timeline: wiggle + bubble ~3.5 s after load, bubble fades by itself, then two more wiggles and no more bubbles, never a fourth
+  const A = (async () => {
+    const pg = await nPage(kSub);
+    await wiggles(pg, 1); await bubbleOn(pg);
+    const first = await W(pg, (r) => { const t = r.querySelector('.tz'), l = r.querySelector('.l').getBoundingClientRect(), b = t.getBoundingClientRect(); return { text: r.querySelector('.tt').textContent, hidden: t.hidden, right: b.right <= l.left + 1, aria: r.querySelector('.tt').getAttribute('aria-hidden'), ring: r.querySelector('.l').classList.contains('pr') }; });
+    ok(first.text === 'Got a sec? \u{1F44B}' && !first.hidden && first.right && first.aria === 'true' && !first.ring, 'subtle nudge: the launcher wiggles and the default teaser appears on its inner side (' + JSON.stringify(first) + ')');
+    await shot(pg, '14-nudge-bubble');
+    await bubbleGone(pg);
+    ok(true, 'the bubble fades out by itself');
+    await wiggles(pg, 3); await sleep(2500);
+    const c = await cnt(pg);
+    ok(c.wg === 3 && c.on === 1 && c.pr === 0, 'subtle: three wiggles per page view at most, a bubble only on the first, no ring (' + JSON.stringify(c) + ')');
+    await pg.close2();
+  })();
+  const Adef = (async () => {
+    const pg = await nPage(kDef); await bubbleOn(pg);
+    ok(await W(pg, (r) => r.querySelector('.tt').textContent) === 'Got a sec? \u{1F44B}', 'a site that never saved a nudge setting gets the subtle nudge with the default text');
+    await pg.close2();
+  })();
+  const B = (async () => {   // hover stops it for good
+    const pg = await nPage(kSub); await bubbleOn(pg);
+    const r = await W(pg, (r) => { const b = r.querySelector('.l').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+    await pg.mouse.move(r.x, r.y); await bubbleGone(pg);
+    await sleep(11500);
+    const c = await cnt(pg);
+    ok(c.wg === 1 && c.on === 1, 'hovering the launcher stops the nudge for good: bubble gone and no later wiggle (' + JSON.stringify(c) + ')');
+    await pg.close2();
+  })();
+  const C = (async () => {   // focus stops it
+    const pg = await nPage(kSub); await bubbleOn(pg);
+    await W(pg, (r) => r.querySelector('.l').focus()); await bubbleGone(pg); await sleep(11500);
+    const c = await cnt(pg);
+    ok(c.wg === 1 && c.on === 1, 'focusing the launcher (keyboard) stops the nudge for good (' + JSON.stringify(c) + ')');
+    await pg.close2();
+  })();
+  const D = (async () => {   // opening stops it, even after the panel closes again
+    const pg = await nPage(kSub); await bubbleOn(pg);
+    await W(pg, (r) => r.querySelector('.l').click()); await sleep(300);
+    ok(await W(pg, (r) => r.querySelector('.tz').hidden || !r.querySelector('.tz').classList.contains('on')), 'opening the panel hides the bubble');
+    await pg.keyboard.press('Escape'); await sleep(11500);
+    const c = await cnt(pg);
+    ok(c.wg === 1 && c.on === 1, 'after opening, no later wiggle even though the panel closed again (' + JSON.stringify(c) + ')');
+    await pg.close2();
+  })();
+  const E = (async () => {   // the x on the bubble stops it
+    const pg = await nPage(kSub); await bubbleOn(pg);
+    ok(await W(pg, (r) => { const x = r.querySelector('.tx'); return x.getAttribute('aria-label') === 'Dismiss' && x.getBoundingClientRect().width > 0; }), 'the bubble has a labelled dismiss button');
+    await W(pg, (r) => r.querySelector('.tx').click()); await bubbleGone(pg); await sleep(11500);
+    const c = await cnt(pg);
+    ok(c.wg === 1 && c.on === 1, 'dismissing the bubble stops the nudge for good (' + JSON.stringify(c) + ')');
+    await pg.close2();
+  })();
+  const F = (async () => {   // off: nothing, ever
+    const pg = await nPage(kOff); await sleep(11500);
+    const c = await cnt(pg);
+    ok(c.wg === 0 && c.on === 0 && await W(pg, (r) => r.querySelector('.tz').hidden), 'nudge off: no wiggle and no bubble (' + JSON.stringify(c) + ')');
+    await pg.close2();
+  })();
+  await Promise.all([A, Adef, B, C, D, E, F]);
+
+  const G = (async () => {   // playful: ring and bubble on the first two, still capped at three
+    const pg = await nPage(kPlay);
+    await wiggles(pg, 1); await bubbleOn(pg);
+    const first = await W(pg, (r) => ({ ring: r.querySelector('.l').classList.contains('pr'), left: r.querySelector('.tz').getBoundingClientRect().left >= r.querySelector('.l').getBoundingClientRect().right - 1 }));
+    ok(first.ring && first.left, 'playful nudge: a pulse ring with the wiggle, and a top-left launcher puts the bubble on its right (inner) side');
+    await shot(pg, '15-nudge-playful');
+    await wiggles(pg, 3); await sleep(2500);
+    const c = await cnt(pg);
+    ok(c.wg === 3 && c.on === 2 && c.pr === 3, 'playful: three wiggles with rings and the bubble on the first two only (' + JSON.stringify(c) + ')');
+    await pg.close2();
+  })();
+  const H = (async () => {   // reduced motion: nothing moves; the bubble shows once, standing still
+    const pg = await nPage(kSub, { reduce: true }); await bubbleOn(pg);
+    const st = await W(pg, (r) => { const l = r.querySelector('.l'), t = r.querySelector('.tz'); return { an: getComputedStyle(l).animationName, tr: getComputedStyle(t).transitionDuration, cls: l.className }; });
+    ok(st.an === 'none' && st.tr === '0s' && !/wg|pr/.test(st.cls), 'reduced motion: no animation and no transition on the launcher or bubble (' + JSON.stringify(st) + ')');
+    await bubbleGone(pg); await sleep(11500);
+    const c = await cnt(pg);
+    ok(c.wg === 0 && c.pr === 0 && c.on === 1, 'reduced motion: the bubble appears once and the launcher never wiggles (' + JSON.stringify(c) + ')');
+    await pg.close2();
+  })();
+  const I = (async () => {   // host hooks: --feedback-launcher: hidden takes the bubble with it; --feedback-offset lifts it
+    const pg = await nPage(kSub, { init: () => { document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = ':root{--feedback-launcher:hidden;--feedback-offset:56px}'; document.head.appendChild(s); }); } });
+    await bubbleOn(pg);
+    const st = await W(pg, (r) => { const t = r.querySelector('.tz'), l = r.querySelector('.l').getBoundingClientRect(); return { vis: getComputedStyle(t).visibility, lvis: getComputedStyle(r.querySelector('.l')).visibility, gap: innerHeight - l.bottom }; });
+    ok(st.vis === 'hidden' && st.lvis === 'hidden', '--feedback-launcher: hidden hides the teaser bubble too (' + JSON.stringify(st) + ')');
+    ok(Math.abs(st.gap - 72) < 1, '--feedback-offset lifts the launcher (and the bubble with it) by 56 px (gap ' + st.gap + ')');
+    await pg.close2();
+  })();
+  const J = (async () => {   // never in a hidden tab
+    const pg = await nPage(kSub, { init: () => { window.__hid = true; Object.defineProperty(document, 'hidden', { get: () => window.__hid }); } });
+    await sleep(7000);
+    let c = await cnt(pg);
+    ok(c.wg === 0 && c.on === 0, 'nothing animates while the tab is hidden (' + JSON.stringify(c) + ')');
+    await pg.evaluate(() => { window.__hid = false; document.dispatchEvent(new Event('visibilitychange')); });
+    await wiggles(pg, 1); await bubbleOn(pg);
+    ok(true, 'the nudge picks up when the tab becomes visible again');
+    await pg.close2();
+  })();
+  const K = (async () => {   // waits for an idle moment: with a requestIdleCallback that never fires, nothing starts
+    const pg = await nPage(kSub, { init: () => { window.requestIdleCallback = () => 1; } });
+    await sleep(7000);
+    const c = await cnt(pg);
+    ok(c.wg === 0 && c.on === 0, 'the nudge is gated behind requestIdleCallback, so it never competes with the first paint (' + JSON.stringify(c) + ')');
+    await pg.close2();
+  })();
+  const Lx = (async () => {   // hostile teaser text is inert; bottom-left puts the bubble on the right; phones keep it small
+    const pg = await nPage(kBl); await bubbleOn(pg);
+    const st = await W(pg, (r) => { const t = r.querySelector('.tz').getBoundingClientRect(), l = r.querySelector('.l').getBoundingClientRect(); return { text: r.querySelector('.tt').textContent, imgs: r.querySelectorAll('img').length, inner: t.left >= l.right - 1 }; });
+    ok(st.text === HOSTILE && st.imgs === 0 && await pg.evaluate(() => window.__pwn === undefined) && st.inner, 'a teaser full of markup is shown as plain text, runs nothing, and sits on the inner side of a bottom-left launcher');
+    await pg.close2();
+    const ph = await nPage(kLong, { vp: { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true } }); await bubbleOn(ph);
+    await sleep(400);
+    const m = await W(ph, (r) => { const t = r.querySelector('.tz').getBoundingClientRect(), l = r.querySelector('.l').getBoundingClientRect(), tt = r.querySelector('.tt'); return { w: t.width, h: t.height, left: t.left, right: t.right, lleft: l.left, truncated: tt.scrollWidth > tt.clientWidth, noScroll: document.documentElement.scrollWidth <= innerWidth }; });
+    ok(m.w <= 221 && m.h <= 48 && m.left >= 8 && m.right <= m.lleft && m.noScroll, 'phone: the bubble stays small and on one line, beside the launcher, with no horizontal scroll (' + JSON.stringify(m) + ')');
+    await shot(ph, '16-nudge-phone');
+    await ph.setViewport({ width: 320, height: 640, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(300);
+    const n = await W(ph, (r) => { const t = r.querySelector('.tz').getBoundingClientRect(); return { left: t.left, right: t.right }; });
+    ok(n.left >= 0 && n.right <= 320, 'at 320 px the bubble shrinks to fit rather than leaving the screen (' + JSON.stringify(n) + ')');
+    await ph.close2();
+  })();
+  await Promise.all([G, H, I, J, K, Lx]);
+
+  // the open flow on the test site: face first, then the fields slide open; contextual prompts; message-only; celebration; auto-close
+  const op = await nPage(kDef);
+  await W(op, (r) => r.querySelector('.l').click()); await sleep(1700);
+  const reach = (pg) => W(pg, (r) => { const v = (e) => { const b = e.getBoundingClientRect(); return b.height > 4 && getComputedStyle(e).visibility === 'visible'; }; return { msg: v(r.querySelector('#m')), mail: v(r.querySelector('#e')), go: v(r.querySelector('.go')), jn: v(r.querySelector('.jn')), sub: r.querySelector('.sb').textContent, title: r.querySelector('.ti').textContent }; });
+  let rv = await reach(op);
+  ok(!rv.msg && !rv.mail && !rv.go && rv.jn && rv.title === "How's it going?" && rv.sub.length > 5, 'open: a warm title and subline, faces first; the message, email and send are not reachable yet');
+  await shot(op, '17-open-before');
+  const placeholders = [];
+  for (const v of [1, 3, 5]) { await W(op, (r, v) => r.querySelector('.rb[data-v="' + v + '"]').click(), v); placeholders.push(await W(op, (r) => r.querySelector('#m').placeholder)); }
+  ok(placeholders.join('|') === 'What went wrong?|What would make it better?|What did you love?', 'the message prompt follows the rating (' + placeholders.join(' / ') + ')');
+  await sleep(700); rv = await reach(op);
+  ok(rv.msg && rv.mail && rv.go && !rv.jn, 'after a face is picked the message, email and send slide open (and the "just write a message" link goes away)');
+  const faces = await W(op, (r) => [...r.querySelectorAll('.rb')].map((b) => ({ c: b.getAttribute('aria-checked'), o: getComputedStyle(b).opacity })));
+  ok(faces.filter((f) => f.c === 'true').length === 1 && faces.find((f) => f.c === 'true').o === '1' && faces.filter((f) => f.c === 'false').every((f) => +f.o < 1), 'the chosen face stays bright, the others soften');
+  await shot(op, '18-open-after-face');
+  await op.close2();
+
+  const mo = await nPage(kDef);   // message only, no rating
+  await W(mo, (r) => r.querySelector('.l').click()); await sleep(1700);
+  await W(mo, (r) => r.querySelector('.jn').click());
+  ok(await W(mo, (r) => r.activeElement === r.querySelector('#m') && r.querySelector('.rb[aria-checked=true]') === null), 'the "just write a message" link opens the fields and focuses the message, with no rating');
+  await mo.keyboard.type('Just a note, no face.');
+  ok(await W(mo, (r) => !r.querySelector('.go').disabled), 'a message alone enables Send');
+  const bodies = []; mo.on('request', (rq) => { if (rq.method() === 'POST') bodies.push(rq.postData()); });
+  await W(mo, (r) => r.querySelector('.go').click());
+  await W(mo, (r) => new Promise((res) => { const i = setInterval(() => { if (!r.querySelector('.ok').hidden) { clearInterval(i); res(); } }, 40); }));
+  ok(bodies.length === 1 && JSON.parse(bodies[0]).rating === null && JSON.parse(bodies[0]).message === 'Just a note, no face.', 'a message-only submission still goes through: rating null (the API contract is unchanged)');
+  const cel = await W(mo, (r) => ({ t: r.querySelector('.ok').innerText, pts: r.querySelectorAll('.pt').length, hdt: r.querySelector('.hd>div').hidden }));
+  ok(cel.t.includes('Thanks!') && cel.t.includes('Nudge defaults will read this.') && cel.pts === 12 && cel.hdt, 'celebration: Thanks! plus "<site name> will read this.", confetti specks, the old header steps aside');
+  await sleep(4600);
+  ok(await W(mo, (r) => r.querySelector('.p').hidden), 'the celebration closes itself after a few seconds');
+  await mo.close2();
+
+  const rmo = await nPage(kDef, { reduce: true });   // reduced motion: only the check, no specks
+  await W(rmo, (r) => r.querySelector('.l').click()); await sleep(1700);
+  await W(rmo, (r) => { r.querySelector('.rb[data-v="4"]').click(); r.querySelector('.go').click(); });
+  await W(rmo, (r) => new Promise((res) => { const i = setInterval(() => { if (!r.querySelector('.ok').hidden) { clearInterval(i); res(); } }, 40); }));
+  ok(await W(rmo, (r) => r.querySelectorAll('.pt').length === 0 && getComputedStyle(r.querySelector('.ck circle')).strokeDasharray === 'none'), 'reduced motion: the celebration is just the check, drawn and still');
+  await rmo.close2();
+
+  // keyboard only: launcher -> Enter -> arrows -> Tab to the fields -> Send -> Close -> focus back on the launcher
+  const kb = await nPage(kDef);
+  await W(kb, (r) => r.querySelector('.l').focus());
+  const kbOpened = Date.now(); await kb.keyboard.press('Enter'); await sleep(300);
+  ok(await W(kb, (r) => r.activeElement?.classList.contains('ti')), 'keyboard: Enter on the launcher opens the panel with focus on its heading');
+  await kb.keyboard.press('Tab');
+  ok(await W(kb, (r) => r.activeElement?.classList.contains('rb') && r.activeElement.getAttribute('data-v') === '1'), 'keyboard: Tab then lands on the first face');
+  ok(await W(kb, (r) => r.querySelector('[role=radiogroup]') && r.querySelectorAll('[role=radio]').length === 5 && r.querySelector('.p').getAttribute('role') === 'dialog' && r.querySelector('.wd').getAttribute('aria-live') === 'polite' && r.querySelector('.er').getAttribute('role') === 'alert'), 'a11y: radiogroup with five radios, a dialog, a polite live label and an alert for errors');
+  await kb.keyboard.press('ArrowRight'); await kb.keyboard.press('ArrowRight');
+  ok(await W(kb, (r) => r.querySelector('.rb[aria-checked=true]').getAttribute('aria-label') === 'Okay' && r.querySelector('.wd').textContent === 'Okay'), 'arrow keys pick a face and the word follows');
+  await kb.keyboard.press('Tab'); await sleep(400);
+  ok(await W(kb, (r) => r.activeElement === r.querySelector('#m')), 'Tab goes from the faces straight to the message field once it has opened');
+  await kb.keyboard.type('Keyboard only note'); await kb.keyboard.press('Tab'); await kb.keyboard.type('kb@example.com'); await kb.keyboard.press('Tab');
+  ok(await W(kb, (r) => r.activeElement === r.querySelector('.go') && !r.querySelector('.go').disabled), 'Tab reaches Send');
+  await kb.keyboard.press('Tab');
+  ok(await W(kb, (r) => r.querySelector('.p').contains(r.activeElement)), 'Tab past Send stays inside the panel (focus trap)');
+  await W(kb, (r) => r.querySelector('.go').focus()); await sleep(Math.max(0, 1800 - (Date.now() - kbOpened)));
+  await kb.keyboard.press('Enter');
+  await W(kb, (r) => new Promise((res) => { const i = setInterval(() => { if (!r.querySelector('.ok').hidden) { clearInterval(i); res(); } }, 40); }));
+  ok(await W(kb, (r) => r.activeElement === r.querySelector('.cl')), 'after sending, focus lands on Close');
+  await kb.keyboard.press('Enter'); await sleep(200);
+  ok(await W(kb, (r) => r.querySelector('.p').hidden && r.activeElement === r.querySelector('.l')), 'Close with the keyboard returns focus to the launcher');
+  await kb.close2();
+
+  // phone bottom sheet with the fields open: reaches the bottom edge, never taller than the screen, no horizontal overflow
+  const sh = await nPage(kDef, { vp: { width: 390, height: 664, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
+  await W(sh, (r) => r.querySelector('.l').click()); await sleep(1700);
+  await W(sh, (r) => r.querySelector('.rb[data-v="4"]').click()); await sleep(700);
+  const sheet = await W(sh, (r) => { const b = r.querySelector('.p').getBoundingClientRect(); return { l: b.left, r: innerWidth - b.right, bottom: innerHeight - b.bottom, top: b.top, dock: getComputedStyle(r.querySelector('.l')).visibility, noScroll: document.documentElement.scrollWidth <= innerWidth }; });
+  ok(sheet.l === 0 && sheet.r === 0 && sheet.bottom === 0 && sheet.top >= 0 && sheet.dock === 'hidden' && sheet.noScroll, 'phone sheet with the fields open: full width, on the bottom edge, inside the screen, launcher out of the way (' + JSON.stringify(sheet) + ')');
+  await shot(sh, '19-phone-sheet-open');
+  await sh.close2();
+
+  // dashboard: the three-way control, the teaser field, saving, and the preview's Replay
+  await page.goto(`${APP}/app#/site/${siteId}/widget`, { waitUntil: 'networkidle0' });
+  await page.waitForSelector('#nudge-seg'); await page.waitForFunction(() => document.querySelector('iframe')?.contentDocument?.querySelector('[data-feedback-widget]'));
+  ok(await page.$$eval('#nudge-seg button', (b) => b.map((x) => x.textContent + ':' + x.getAttribute('aria-pressed')).join()) === 'Off:false,Subtle:true,Playful:false' && (await page.$eval('#nudge-hint', (e) => e.textContent)).includes('gentle wiggle'), 'Widget tab: Off / Subtle / Playful with Subtle pressed by default and a one-line explanation');
+  await clickText(page, '#nudge-seg button', 'Off');
+  ok(await page.$eval('#c-teaser', (e) => e.disabled) && (await page.$eval('#nudge-hint', (e) => e.textContent)).includes('Nothing moves'), 'Off: the explanation changes and the teaser field is disabled');
+  await clickText(page, '#nudge-seg button', 'Playful');
+  ok(!(await page.$eval('#c-teaser', (e) => e.disabled)) && (await page.$eval('#nudge-hint', (e) => e.textContent)).includes('pulse'), 'Playful: its own explanation, and the teaser field is back');
+  await page.$eval('#c-teaser', (e) => { e.value = ''; }); await page.type('#c-teaser', 'Hello there');
+  const pframe = page.frames().find((f) => f.url().includes('/app/preview'));
+  const reqs = []; page.on('request', (rq) => { if (rq.method() === 'POST') reqs.push(rq.url()); });
+  await page.click('#replay-nudge');
+  await pframe.waitForFunction(() => { const r = document.querySelector('[data-feedback-widget]').shadowRoot; return r.querySelector('.p').hidden && r.querySelector('.tz').classList.contains('on'); }, { timeout: 8000 });
+  ok(await pframe.evaluate(() => document.querySelector('[data-feedback-widget]').shadowRoot.querySelector('.tt').textContent) === 'Hello there', 'Replay: the preview closes its panel and plays the nudge with the unsaved teaser text');
+  await shot(page, '20-widget-tab-replay');
+  await pframe.waitForFunction(() => !document.querySelector('[data-feedback-widget]').shadowRoot.querySelector('.p').hidden, { timeout: 20000 });
+  ok(true, 'after the replay the preview opens its panel again');
+  await pframe.evaluate(() => { const r = document.querySelector('[data-feedback-widget]').shadowRoot; r.querySelector('.rb[data-v="4"]').click(); r.querySelector('.go').click(); });
+  await pframe.waitForFunction(() => !document.querySelector('[data-feedback-widget]').shadowRoot.querySelector('.ok').hidden, { timeout: 5000 });
+  ok(!reqs.some((u) => u.includes('/feedback')), 'preview mode never sends anything, even when "sent"');
+  await page.click('#save-theme'); await page.waitForFunction(() => document.querySelector('.toast')?.innerText.includes('Saved'));
+  const savedTheme = await page.evaluate(async (id) => (await (await fetch('/api/owner/sites/' + id, { credentials: 'same-origin' })).json()).theme, siteId);
+  ok(savedTheme.nudge === 'playful' && savedTheme.teaser === 'Hello there', 'saving stores the nudge and teaser: ' + JSON.stringify({ n: savedTheme.nudge, t: savedTheme.teaser }));
+  const badNudge = await page.evaluate(async (id) => (await fetch('/api/owner/sites/' + id, { method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: { nudge: 'wild' } }) })).status, siteId);
+  const badTeaser = await page.evaluate(async (id) => (await fetch('/api/owner/sites/' + id, { method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: { teaser: 'x'.repeat(41) } }) })).status, siteId);
+  ok(badNudge === 400 && badTeaser === 400, 'the API refuses an unknown nudge and a teaser over 40 characters');
 
   // 13. delete the site by typing its name; sign out
   await page.goto(`${APP}/app#/site/${siteId}/settings`, { waitUntil: 'networkidle0' }); await page.waitForSelector('#s-confirm');

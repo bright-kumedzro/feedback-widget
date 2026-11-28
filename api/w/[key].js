@@ -6,7 +6,7 @@ import { KEY } from '../../lib/site.js';
 
 const CONFIG_PER_MINUTE = 120;
 
-export const DEMO = { name: 'Demo', theme: { color: '#33adff', position: 'bottom-right', label: 'Feedback', icon: 'chat', radius: 14, mode: 'auto', title: 'Send feedback' }, badge: true };
+export const DEMO = { name: 'Demo', theme: { color: '#33adff', position: 'bottom-right', label: 'Feedback', icon: 'chat', radius: 14, mode: 'auto', title: "How's it going?", nudge: 'subtle' }, badge: true };
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');

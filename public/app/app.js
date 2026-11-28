@@ -3,7 +3,7 @@
 import { SCALE } from './scale.js';
 
 const $app = document.getElementById('app');
-const DEFAULT_THEME = { color: '#33adff', font: '', position: 'bottom-right', label: 'Feedback', icon: 'chat', radius: 14, mode: 'auto', title: 'Send feedback' };
+const DEFAULT_THEME = { color: '#33adff', font: '', position: 'bottom-right', label: 'Feedback', icon: 'chat', radius: 14, mode: 'auto', title: "How's it going?", nudge: 'subtle', teaser: '' };
 const SWATCHES = ['#33adff', '#7c3aed', '#16a34a', '#f59e0b', '#ef4444', '#ec4899', '#0c0c0c', '#f4f4f5'];
 const FONTS = ['Inter', 'Plus Jakarta Sans', 'DM Sans', 'Poppins', 'Nunito', 'Work Sans', 'Manrope', 'Outfit', 'Space Grotesk', 'Sora', 'Lexend', 'Rubik', 'Raleway', 'Montserrat', 'Lora', 'Merriweather', 'Playfair Display', 'DM Serif Display', 'Caveat', 'JetBrains Mono'];
 
@@ -512,6 +512,10 @@ function widgetTab(body, site) {
     const iconChoice = (v, label, path) => h('button', { type: 'button', class: 'choice', 'aria-pressed': String(theme.icon === v), 'data-v': v, onclick: (e) => { set('icon', v); controls.querySelectorAll('.choice').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))); } },
       h('span', { class: 'pv-pill', style: { '--c': theme.color } }, path ? (() => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = path; return s; })() : null, 'Aa'), label);
     const corner = (v) => h('button', { type: 'button', class: { 'top-left': 'tl', 'top-right': 'tr', 'bottom-left': 'bl', 'bottom-right': 'br' }[v], 'aria-label': v.replace('-', ' '), 'aria-pressed': String(theme.position === v), 'data-v': v, onclick: () => { set('position', v); controls.querySelectorAll('.corners button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))); } });
+    const NUDGE = { off: 'Nothing moves. The button just sits there.', subtle: 'One gentle wiggle and a small bubble a few seconds after the page loads, then two quiet wiggles.', playful: 'A livelier wiggle with a soft pulse, and the bubble shows twice.' };
+    const nudgeHint = h('p', { class: 'hint', id: 'nudge-hint' }, NUDGE[theme.nudge]);
+    const teaser = h('input', { type: 'text', id: 'c-teaser', maxlength: 40, value: theme.teaser, placeholder: 'Got a sec? 👋', disabled: theme.nudge === 'off', oninput: (e) => set('teaser', e.target.value) });
+    const nbs = [['off', 'Off'], ['subtle', 'Subtle'], ['playful', 'Playful']].map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String(theme.nudge === v), 'data-v': v, onclick: () => { set('nudge', v); nbs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))); nudgeHint.textContent = NUDGE[v]; teaser.disabled = v === 'off'; } }, l));
     const box = h('div', { class: 'box', style: { borderRadius: theme.radius + 'px' } });
     const rv = h('span', { class: 'muted small' }, theme.radius + ' px');
     controls.replaceChildren(
@@ -523,6 +527,10 @@ function widgetTab(body, site) {
         h('div', { class: 'field' }, h('label', { class: 'f', for: 'c-label' }, 'Label'), h('input', { type: 'text', id: 'c-label', maxlength: 24, value: theme.label, oninput: (e) => set('label', e.target.value) })),
         h('div', { class: 'field' }, h('label', { class: 'f' }, 'Icon'), h('div', { class: 'choices' }, iconChoice('chat', 'Chat', P.chat), iconChoice('smile', 'Smile', P.smile), iconChoice('none', 'No icon', null))),
         h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f' }, 'Position'), h('div', { class: 'corners', role: 'group', 'aria-label': 'Button position' }, corner('top-left'), corner('top-right'), corner('bottom-left'), corner('bottom-right')))),
+      h('div', { class: 'sec', id: 'nudge-sec' }, h('h3', {}, 'Attention nudge'),
+        h('p', { class: 'muted small', style: { margin: '-6px 0 14px' } }, 'While the button is closed it can say hello. A few times per page view at most, and it stops as soon as someone hovers, taps or opens it. Nothing is stored on visitor devices.'),
+        h('div', { class: 'field' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'Attention nudge', id: 'nudge-seg' }, nbs), nudgeHint),
+        h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f', for: 'c-teaser' }, 'Teaser text'), teaser, h('p', { class: 'hint' }, 'Up to 40 characters. Leave it empty for the default. ', h('button', { class: 'linkbtn', type: 'button', id: 'replay-nudge', onclick: () => frame.contentWindow?.postMessage({ fb: 'nudge' }, location.origin) }, 'Replay in the preview')))),
       h('div', { class: 'sec' }, h('h3', {}, 'Panel'),
         h('div', { class: 'field' }, h('label', { class: 'f', for: 'c-title' }, 'Title'), h('input', { type: 'text', id: 'c-title', maxlength: 60, value: theme.title, oninput: (e) => set('title', e.target.value) })),
         h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f', for: 'c-radius' }, 'Corner radius ', rv), h('div', { class: 'rad' }, box, h('input', { type: 'range', id: 'c-radius', min: 0, max: 28, value: theme.radius, oninput: (e) => { set('radius', +e.target.value); rv.textContent = theme.radius + ' px'; box.style.borderRadius = theme.radius + 'px'; } })))),

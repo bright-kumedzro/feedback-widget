@@ -7,7 +7,7 @@ One line on your site, a small floating button, an inbox. Phase 1: dogfooded on 
 ```
 
 ## Layout
-- `src/widget.js` -> `npm run build:widget` -> `public/w.js` (minified, committed; about 4.8 KB gzipped, budget 10 KB)
+- `src/widget.js` + `src/widget.css` -> `npm run build:widget` -> `public/w.js` (minified, CSS inlined, committed; about 7.7 KB gzipped, soft budget 7.5 KB, hard limit 10 KB)
 - `public/` landing (`index.html`), dashboard (`app.html`, `app/`), favicon. `vercel.json` sets `outputDirectory: public`.
 - `api/auth/[action].js` email-link sign-in (request, verify, logout)
 - `api/owner.js` dashboard API (vercel.json rewrites `/api/owner/:path*` to it, as Vercel's catch-all only matches one segment) (sites, feedback, CSV export), session + ownership on every query
@@ -45,6 +45,15 @@ no IP literals or internal names, every DNS answer must be public, connection pi
 `integrationsAllowed(plan)` in `lib/deliver.js` is the one-line switch to make integrations Pro later.
 Emails are built in `lib/emails.js` (preview them with `node scripts/emails-preview.mjs`). `FROM_NOREPLY` overrides the sign-in sender.
 `npm test` runs `scripts/test.mjs`, `scripts/test-manage.mjs` and `scripts/test-security.mjs` (hostile tests for the abuse caps, outbound deadlines, sign-in hardening, SSRF ranges, redaction, escaping and headers).
+
+## Inviting widget: the attention nudge
+Per-site theme fields (validated in `lib/site.js`, edited in the dashboard's Widget tab, with a Replay link in the live preview):
+- `nudge`: `off` | `subtle` (default) | `playful`. While the launcher is closed it says hello: about 3.5 s after the page is idle (`requestIdleCallback`) one wiggle plus a small
+  teaser bubble that fades after ~4 s, then at most two more wiggles at ~45 s and ~120 s with no bubble. `playful` adds a pulse ring and shows the bubble on the first two.
+- `teaser`: bubble text, up to 40 characters, plain text (set with `textContent`); empty means "Got a sec? 👋".
+It stops for good (that page view) on hover, focus, open, or the bubble's x; it never runs in a hidden tab; with `prefers-reduced-motion` nothing moves and the bubble shows once, still.
+Nothing is stored on the host origin: the caps are per page view. `--feedback-launcher: hidden` hides the bubble too, `--feedback-offset` lifts it. The default panel title is "How's it going?" (sites that saved a title keep it).
+All visible strings are in the `T` object at the top of `src/widget.js`. `node scripts/shots-widget.mjs` writes widget screenshots to `out/widget`.
 
 ## Sitting on top of your own buttons
 
