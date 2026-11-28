@@ -7,7 +7,7 @@ One line on your site, a small floating button, an inbox. Phase 1: dogfooded on 
 ```
 
 ## Layout
-- `src/widget.js` -> `npm run build` -> `public/w.js` (minified, committed; about 4.8 KB gzipped, budget 10 KB)
+- `src/widget.js` -> `npm run build:widget` -> `public/w.js` (minified, committed; about 4.8 KB gzipped, budget 10 KB)
 - `public/` landing (`index.html`), dashboard (`app.html`, `app/`), favicon. `vercel.json` sets `outputDirectory: public`.
 - `api/auth/[action].js` email-link sign-in (request, verify, logout)
 - `api/owner/[...path].js` dashboard API (sites, feedback, CSV export), session + ownership on every query
