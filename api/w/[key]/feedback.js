@@ -4,11 +4,12 @@
    limits (per site+visitor/hour, per site/day) and the plan's monthly cap (429 {error:'cap'}). */
 import { db } from '../../../lib/db.js';
 import { json, readBody, clean, hit, ipHash, saltedHash, APP_URL } from '../../../lib/http.js';
-import { sendMail, esc } from '../../../lib/mail.js';
+import { sendMail } from '../../../lib/mail.js';
+import { alertEmail } from '../../../lib/emails.js';
+import { deliverAll } from '../../../lib/deliver.js';
 import { hostAllowed, originHost, planOf, monthKey, KEY } from '../../../lib/site.js';
 
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/;
-const FACES = ['', 'Very bad', 'Bad', 'Okay', 'Good', 'Great'];
 const PER_VISITOR_HOUR = 10;
 
 function cors(res, origin) {
@@ -38,12 +39,13 @@ export default async function handler(req, res) {
   }
   try {
     const q = await db();
-    const [site] = await q`SELECT id, name, domains, plan, alert_email FROM sites WHERE public_key = ${key}`;
+    const [site] = await q`SELECT id, name, domains, plan, alert_email, active FROM sites WHERE public_key = ${key}`;
     if (!site) return json(res, 404, { error: 'not found' });
     // the allow-list: empty means any origin (setup mode); otherwise the page's hostname must match
     if (site.domains.length && !(from && hostAllowed(site.domains, from.host))) return json(res, 403, { error: 'origin' });
     cors(res, from?.origin);
     if (req.method === 'OPTIONS') return res.status(204).end();
+    if (!site.active) return json(res, 410, { error: 'paused' });   // paused by the owner: nothing is accepted
 
     const b = readBody(req, 8000);
     if (!b) return json(res, 400, { error: 'bad body' });
@@ -76,12 +78,13 @@ export default async function handler(req, res) {
     };
     const [f] = await q`INSERT INTO feedback (site_id, rating, message, email, page_url, browser, os, device, viewport, lang, created_at)
       VALUES (${site.id}, ${rating}, ${message}, ${email}, ${row.page}, ${row.browser}, ${row.os}, ${row.device}, ${row.viewport}, ${row.lang}, date_trunc('milliseconds', now()))
-      RETURNING id`;
+      RETURNING id, rating, message, email, page_url, browser, os, device, viewport, lang, created_at`;
 
-    if (site.alert_email) {
-      try { await alert(q, site, { rating, message, email, ...row, id: f.id }); }
-      catch (e) { console.error('alert error', e?.message); }               // a failed email never fails the submission
-    }
+    // email alert and integrations run side by side; neither can fail the submission
+    await Promise.allSettled([
+      site.alert_email ? alert(q, site, { rating, message, email, ...row, id: f.id }).catch((e) => console.error('alert error', e?.message)) : null,
+      deliverAll(q, site, f),
+    ]);
     return res.status(204).end();
   } catch (e) {
     console.error('submit error', e?.code || e?.message);
@@ -91,16 +94,6 @@ export default async function handler(req, res) {
 
 async function alert(q, site, f) {
   const owners = await q`SELECT o.email FROM site_members m JOIN owners o ON o.id = m.owner_id WHERE m.site_id = ${site.id}`;
-  const face = f.rating ? `${f.rating}/5 ${FACES[f.rating]}` : 'No rating';
-  const link = `${APP_URL()}/app#/site/${site.id}`;
-  const meta = [f.device, f.os, f.browser].filter(Boolean).join(' · ');
-  const lines = [f.message || '(no message)', '', face + (f.email ? ` · ${f.email}` : ''), f.page, meta, '', `Open the inbox: ${link}`];
-  const html = `<div style="font:15px/1.5 system-ui,sans-serif;max-width:520px">
-    <p style="white-space:pre-wrap;font-size:16px;margin:0 0 12px">${esc(f.message || '(no message)')}</p>
-    <p style="color:#555;margin:0 0 4px">${esc(face)}${f.email ? ' · ' + esc(f.email) : ''}</p>
-    <p style="color:#777;font-size:13px;margin:0 0 16px">${esc(f.page)}<br>${esc(meta)}</p>
-    <p><a href="${esc(link)}">Open the inbox</a></p></div>`;
-  for (const o of owners) {
-    await sendMail({ to: o.email, subject: `New feedback on ${site.name}: ${f.rating ? '★'.repeat(f.rating) : 'message'}`, text: lines.join('\n'), html, replyTo: f.email });
-  }
+  const mail = alertEmail({ site, f: { ...f, page: f.page }, link: `${APP_URL()}/app#/site/${site.id}` });
+  for (const o of owners) await sendMail({ to: o.email, ...mail, replyTo: f.email });
 }

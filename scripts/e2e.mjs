@@ -220,6 +220,106 @@ try {
   await sleep(500);
   ok(!(await none.evaluate(() => !!document.querySelector('[data-feedback-widget]'))), 'unknown key: fails quietly, no button');
 
+  // 9. site management: edit, pause / resume, integrations, delete
+  await page.goto(`${APP}/app#/site/${siteId}/settings`, { waitUntil: 'networkidle0' });
+  await page.waitForSelector('#s-name');
+  await shot(page, '19-settings', true);
+  await page.$eval('#s-name', (e) => { e.value = ''; });
+  await page.type('#s-name', "Kofi's Kente Shop Ltd");
+  await page.$eval('#s-domains', (e) => { e.value = ''; });
+  await page.type('#s-domains', 'localhost, *.kofiskente.com');
+  await page.click('#save-details');
+  await page.waitForFunction(() => document.body.innerText.includes('Saved.'));
+  await page.reload({ waitUntil: 'networkidle0' });
+  await page.waitForSelector('#s-name');
+  ok((await page.$eval('#s-name', (e) => e.value)) === "Kofi's Kente Shop Ltd" && (await page.$eval('#s-domains', (e) => e.value)) === 'localhost, *.kofiskente.com', 'name and domains edited in Settings and persisted');
+
+  // pause: the widget disappears for visitors
+  await page.click('#toggle-pause');
+  await page.waitForSelector('#resume');
+  ok((await page.$eval('h1', (e) => e.parentElement.innerText)).includes('Paused'), 'site header shows the Paused badge with a Resume button');
+  await shot(page, '20-paused-header');
+  const cfg = await fetch(`${APP}/api/w/${key}`);
+  ok(cfg.status === 410, 'paused: config endpoint answers 410');
+  const ctx3 = await browser.createBrowserContext();
+  const paused = await ctx3.newPage();
+  await paused.goto(`${SITE}/?key=${key}`, { waitUntil: 'networkidle0' });
+  await sleep(500);
+  ok(!(await paused.evaluate(() => !!document.querySelector('[data-feedback-widget]'))), 'paused: the customer site shows no button at all');
+  await paused.close();
+  await page.goto(APP + '/app', { waitUntil: 'networkidle0' });
+  await page.waitForSelector('a.site');
+  ok((await page.$eval('a.site', (e) => e.innerText)).includes('Paused'), 'paused badge shows in the sites list');
+  await shot(page, '21-sites-list-paused');
+  await page.goto(`${APP}/app#/site/${siteId}`, { waitUntil: 'networkidle0' });
+  await page.waitForSelector('#resume');
+  await page.click('#resume');
+  await page.waitForFunction(() => !document.querySelector('#resume'));
+  ok((await fetch(`${APP}/api/w/${key}`)).status === 200, 'resume: config works again');
+
+  // integrations: a webhook to a local capture server (test mode only)
+  process.env.FEEDBACK_ALLOW_LOCAL = '1';
+  const { createServer } = await import('node:http');
+  const { createHmac } = await import('node:crypto');
+  const got = [];
+  const cap = createServer((rq, rs) => { let b = ''; rq.on('data', (d) => (b += d)); rq.on('end', () => { got.push({ h: rq.headers, b }); rs.writeHead(200); rs.end('ok'); }); });
+  await new Promise((r) => cap.listen(3300, '127.0.0.1', r));
+  await page.goto(`${APP}/app#/site/${siteId}/integrations`, { waitUntil: 'networkidle0' });
+  await page.waitForSelector('#i-url');
+  await page.select('#i-kind', 'slack');
+  await page.type('#i-url', 'http://example.com/nope');
+  await page.click('form button[type=submit]');
+  await page.waitForFunction(() => document.querySelector('.err')?.textContent.length > 0);
+  ok((await page.$eval('.err', (e) => e.textContent)).length > 5, 'a Slack URL that is not hooks.slack.com is refused with a message');
+  await page.select('#i-kind', 'webhook');
+  await page.$eval('#i-url', (e) => { e.value = ''; });
+  await page.type('#i-url', 'http://localhost:3300/hook');
+  await page.click('form button[type=submit]');
+  await page.waitForSelector('#secret-value');
+  const secret = await page.$eval('#secret-value', (e) => e.firstChild.textContent);
+  ok(/^whsec_/.test(secret), 'webhook added; signing secret shown once');
+  await page.waitForSelector('.integ');
+  ok(!(await page.$eval('.integ', (e) => e.innerText)).includes('/hook'), 'the saved URL is masked in the list');
+  await shot(page, '22-integrations-added', true);
+  await page.click('.integ .btn.small');   // Send test
+  await page.waitForFunction(() => document.querySelector('.integ .status.ok'));
+  ok(got.at(-1)?.h['x-feedback-event'] === 'feedback.test', 'Send test reached the capture server');
+  // a real submission from the customer site (its domain is allowed again)
+  const live = await (await browser.createBrowserContext()).newPage();
+  await live.setViewport({ width: 1000, height: 700 });
+  await live.goto(`${SITE}/?key=${key}`, { waitUntil: 'networkidle0' });
+  await live.waitForFunction(() => document.querySelector('[data-feedback-widget]'));
+  await live.evaluate(() => document.querySelector('[data-feedback-widget]').shadowRoot.querySelector('.l').click());
+  await sleep(1700);
+  await live.evaluate(() => { const r = document.querySelector('[data-feedback-widget]').shadowRoot; r.querySelector('.rb[data-v="5"]').click(); r.querySelector('#m').value = 'Webhook please'; r.querySelector('.go').click(); });
+  await live.waitForFunction(() => !document.querySelector('[data-feedback-widget]').shadowRoot.querySelector('.ok').hidden);
+  await sleep(300);
+  const real = got.find((g) => g.h['x-feedback-event'] === 'feedback.created');
+  ok(real && real.h['x-feedback-signature'] === 'sha256=' + createHmac('sha256', secret).update(real.b).digest('hex') && JSON.parse(real.b).feedback.message === 'Webhook please', 'new feedback was POSTed to the webhook with a valid signature');
+  await page.reload({ waitUntil: 'networkidle0' });
+  await page.waitForSelector('.integ .status');
+  ok((await page.$eval('.integ .status', (e) => e.innerText)).startsWith('Last delivery ok'), 'last delivery status shows ok with a time');
+  await shot(page, '23-integrations-delivered', true);
+  await page.click('.integ .switch input');
+  await sleep(400);
+  ok((await page.$eval('.integ', (e) => e.className)).includes('off'), 'integration can be switched off');
+  await new Promise((r) => cap.close(r));
+  delete process.env.FEEDBACK_ALLOW_LOCAL;
+
+  // delete the site: confirm by typing the name
+  await page.goto(`${APP}/app#/site/${siteId}/settings`, { waitUntil: 'networkidle0' });
+  await page.waitForSelector('#s-confirm');
+  ok(await page.$eval('#delete-site', (e) => e.disabled), 'delete button is disabled until the name is typed');
+  await page.type('#s-confirm', 'wrong name');
+  ok(await page.$eval('#delete-site', (e) => e.disabled), '...and stays disabled for a wrong name');
+  await page.$eval('#s-confirm', (e) => { e.value = ''; });
+  await page.type('#s-confirm', "Kofi's Kente Shop Ltd");
+  await shot(page, '24-danger-zone', true);
+  await page.click('#delete-site');
+  await page.waitForFunction(() => location.hash === '#/');
+  await page.waitForFunction(() => document.body.innerText.includes('Add your first site'));
+  ok((await fetch(`${APP}/api/w/${key}`)).status === 404, 'site deleted: back to the list, the embed key is dead');
+
   // 9. sign out
   console.log('     signing out');
   await page.click('#logout');

@@ -9,7 +9,7 @@ const { __setMailer } = await import('../lib/mail.js');
 const { sha256 } = await import('../lib/http.js');
 const { toCsv, cell } = await import('../lib/csv.js');
 const auth = (await import('../api/auth/[action].js')).default;
-const owner = (await import('../api/owner/[...path].js')).default;
+const owner = (await import('../api/owner.js')).default;
 const config = (await import('../api/w/[key].js')).default;
 const submit = (await import('../api/w/[key]/feedback.js')).default;
 
@@ -146,7 +146,7 @@ await api(a.cookie, 'sites/' + siteA.id, { method: 'PATCH', body: { alert_email:
 console.log('\n-- widget config');
 let c = await call(config, { url: `/api/w/${siteA.public_key}`, query: { key: siteA.public_key } });
 ok(c.code === 200 && c.json.badge === true && c.json.name === 'Alice shop', 'free plan: badge on');
-ok(c.headers['access-control-allow-origin'] === '*' && /max-age=300/.test(c.headers['cache-control']), 'CORS * and a 5-minute cache');
+ok(c.headers['access-control-allow-origin'] === '*' && /max-age=60/.test(c.headers['cache-control']) && !/stale-while/.test(c.headers['cache-control']), 'CORS * and a 60-second cache (no stale-while-revalidate)');
 ok(!JSON.stringify(c.json).includes('example.com') && !('owner_id' in c.json) && !('domains' in c.json), 'config reveals no owner data or domains');
 await q`UPDATE sites SET plan = 'pro' WHERE id = ${siteA.id}`;
 c = await call(config, { url: `/api/w/${siteA.public_key}`, query: { key: siteA.public_key } });

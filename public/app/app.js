@@ -108,22 +108,27 @@ async function sitesView() {
         h('div', { class: 'muted small', style: 'margin-bottom:10px' }, s.domains.length ? s.domains.join(', ') : 'Accepts feedback from anywhere'),
         h('span', { class: 'pill' + (s.new_count ? ' new' : '') }, s.new_count + ' new'), ' ',
         h('span', { class: 'pill' }, s.total + ' total'), ' ',
-        s.plan === 'pro' ? h('span', { class: 'pill' }, 'Pro') : null))));
+        s.plan === 'pro' ? h('span', { class: 'pill' }, 'Pro') : null,
+        s.active === false ? h('span', { class: 'pill paused' }, 'Paused') : null))));
 }
 
 // ---- one site
 async function siteView(id, tab) {
   const site = await api('sites/' + id);
-  const tabs = [['inbox', 'Inbox'], ['widget', 'Widget'], ['settings', 'Settings']];
+  const tabs = [['inbox', 'Inbox'], ['widget', 'Widget'], ['integrations', 'Integrations'], ['settings', 'Settings']];
   const body = h('div');
-  root.replaceChildren(
+  root.replaceChildren(...[
     h('p', { class: 'small', style: 'margin:0 0 8px' }, h('a', { href: '#/' }, '← All sites')),
     h('div', { class: 'row', style: 'justify-content:space-between' },
-      h('h1', {}, site.name),
+      h('div', { class: 'row' }, h('h1', { style: 'margin:0' }, site.name),
+        site.active === false ? h('span', { class: 'pill paused' }, 'Paused') : null,
+        site.active === false ? h('button', { class: 'btn small primary', type: 'button', id: 'resume', onclick: async () => { try { await api('sites/' + id, { method: 'PATCH', body: { active: true } }); toast('Resumed. The button returns within a minute.'); route(); } catch (x) { toast(x.message); } } }, 'Resume') : null),
       site.new_count ? h('span', { class: 'pill new' }, site.new_count + ' new') : null),
+    site.active === false ? h('p', { class: 'muted small', style: 'margin:8px 0 0' }, 'This site is paused: the button is hidden for visitors and no feedback is accepted. Resume it to switch the widget back on.') : null,
     h('nav', { class: 'tabs', 'aria-label': 'Site sections' }, tabs.map(([k, label]) => h('a', { href: `#/site/${id}${k === 'inbox' ? '' : '/' + k}`, 'aria-current': k === tab ? 'page' : null }, label))),
-    body);
+    body].filter(Boolean));
   if (tab === 'widget') widgetTab(body, site);
+  else if (tab === 'integrations') await integrationsTab(body, site);
   else if (tab === 'settings') settingsTab(body, site);
   else await inboxTab(body, site);
 }
@@ -247,30 +252,110 @@ function widgetTab(body, site) {
   frame.addEventListener('load', push);
 }
 
-// settings
+// settings: details, pause, danger zone
 function settingsTab(body, site) {
   const name = h('input', { type: 'text', id: 's-name', maxlength: 60, value: site.name });
   const domains = h('input', { type: 'text', id: 's-domains', value: site.domains.join(', '), placeholder: 'example.com, *.example.com' });
-  const msg = h('p', { class: 'small', role: 'status' });
-  body.append(
-    h('div', { class: 'card', style: 'max-width:560px' },
-      h('h2', {}, 'Site settings'),
+  const msg = h('p', { class: 'small', role: 'status', style: 'margin:10px 0 0' });
+  const paused = site.active === false;
+  const confirm = h('input', { type: 'text', id: 's-confirm', autocomplete: 'off', placeholder: site.name, 'aria-label': 'Type the site name to confirm' });
+  const del = h('button', {
+    class: 'btn danger', type: 'button', id: 'delete-site', disabled: true,
+    onclick: async () => {
+      del.disabled = true;
+      try { await api('sites/' + site.id, { method: 'DELETE', body: { confirm: confirm.value } }); toast('Site deleted'); location.hash = '#/'; }
+      catch (x) { toast(x.message); del.disabled = confirm.value !== site.name; }
+    },
+  }, 'Delete this site for good');
+  confirm.addEventListener('input', () => { del.disabled = confirm.value !== site.name; });
+  body.append(h('div', { style: 'display:grid;gap:16px;max-width:620px' },
+    h('div', { class: 'card' },
+      h('h2', {}, 'Site details'),
       h('div', { class: 'field' }, h('label', { class: 'f', for: 's-name' }, 'Name'), name),
       h('div', { class: 'field' }, h('label', { class: 'f', for: 's-domains' }, 'Domains that may send feedback'), domains,
-        h('div', { class: 'muted small', style: 'margin-top:4px' }, 'Feedback from any other website is refused. Empty means anywhere (fine while testing).')),
+        h('div', { class: 'muted small', style: 'margin-top:4px' }, 'Hostnames separated by commas; *.example.com covers subdomains. Feedback from any other website is refused. Empty means anywhere (fine while testing).')),
       h('button', {
-        class: 'btn primary', type: 'button',
+        class: 'btn primary', type: 'button', id: 'save-details',
         onclick: async () => {
-          try { const s = await api('sites/' + site.id, { method: 'PATCH', body: { name: name.value, domains: domains.value } }); domains.value = s.domains.join(', '); msg.style.color = ''; msg.textContent = 'Saved.'; }
+          try { const u = await api('sites/' + site.id, { method: 'PATCH', body: { name: name.value, domains: domains.value } }); domains.value = u.domains.join(', '); msg.style.color = ''; msg.textContent = 'Saved.'; }
           catch (x) { msg.style.color = 'var(--bad)'; msg.textContent = x.message; }
         },
-      }, 'Save'), msg,
-      h('hr', { style: 'border:0;border-top:1px solid var(--line);margin:22px 0' }),
-      h('p', { class: 'muted small' }, 'Public key: ', h('code', {}, site.public_key), ' · Plan: ', site.plan),
+      }, 'Save details'), msg,
+      h('p', { class: 'muted small', style: 'margin:16px 0 0' }, 'Public key: ', h('code', {}, site.public_key), ' · Plan: ', site.plan)),
+    h('div', { class: 'card' },
+      h('h2', {}, paused ? 'Paused' : 'Pause this site'),
+      h('p', { class: 'muted', style: 'margin-top:0' }, paused
+        ? 'The widget is hidden and no feedback is accepted. Your inbox and integrations are untouched.'
+        : 'Hides the button for visitors and stops accepting feedback, without removing anything. You can resume at any time.'),
       h('button', {
-        class: 'btn danger', type: 'button',
-        onclick: async () => { if (!confirm(`Delete ${site.name} and all its feedback? This cannot be undone.`)) return; try { await api('sites/' + site.id, { method: 'DELETE' }); location.hash = '#/'; } catch (x) { toast(x.message); } },
-      }, 'Delete this site')));
+        class: 'btn' + (paused ? ' primary' : ''), type: 'button', id: 'toggle-pause',
+        onclick: async () => {
+          try { await api('sites/' + site.id, { method: 'PATCH', body: { active: paused } }); toast(paused ? 'Resumed' : 'Paused'); route(); } catch (x) { toast(x.message); }
+        },
+      }, paused ? 'Resume site' : 'Pause site'),
+      h('p', { class: 'muted small', style: 'margin:12px 0 0' }, 'Changes reach visitors within about a minute, because the widget settings are cached for 60 seconds.')),
+    h('div', { class: 'card danger-zone' },
+      h('h2', {}, 'Danger zone'),
+      h('p', { class: 'muted', style: 'margin-top:0' }, 'Deleting a site removes it, all its feedback and its integrations. This cannot be undone. The embed line stops working.'),
+      h('label', { class: 'f', for: 's-confirm' }, ['Type ', h('b', {}, site.name), ' to confirm']), confirm,
+      h('div', { style: 'margin-top:12px' }, del))));
+}
+
+// integrations: webhook / Slack / Discord
+const KIND_LABEL = { webhook: 'Webhook', slack: 'Slack', discord: 'Discord' };
+const KIND_HINT = {
+  webhook: 'We POST JSON to this HTTPS URL for each new feedback, signed with a secret in the X-Feedback-Signature header (sha256 HMAC of the body).',
+  slack: 'Paste a Slack Incoming Webhook URL (https://hooks.slack.com/services/...).',
+  discord: 'Paste a Discord webhook URL (https://discord.com/api/webhooks/...).',
+};
+async function integrationsTab(body, site) {
+  const wrap = h('div', { style: 'display:grid;gap:14px;max-width:760px' });
+  const kind = h('select', { id: 'i-kind', 'aria-label': 'Type', style: 'width:auto' }, Object.entries(KIND_LABEL).map(([v, t]) => h('option', { value: v }, t)));
+  const url = h('input', { type: 'text', id: 'i-url', placeholder: 'https://', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'URL' });
+  const hint = h('p', { class: 'muted small', style: 'margin:8px 0 0' }, KIND_HINT.webhook);
+  const err = h('p', { class: 'err', role: 'alert', style: 'margin:8px 0 0' });
+  const secretBox = h('div');
+  kind.addEventListener('change', () => { hint.textContent = KIND_HINT[kind.value]; });
+
+  function secretCard(label, secret) {
+    secretBox.replaceChildren(h('div', { class: 'card secret', role: 'status' },
+      h('b', {}, label), h('p', { class: 'muted small', style: 'margin:4px 0 10px' }, 'Copy it now. For your security it is not shown again.'),
+      h('div', { class: 'code', id: 'secret-value' }, secret, h('button', { class: 'btn small', type: 'button', onclick: async (e) => { try { await navigator.clipboard.writeText(secret); e.target.textContent = 'Copied'; } catch { toast('Select and copy it'); } } }, 'Copy'))));
+  }
+  const when = (iso) => new Date(iso).toLocaleString();
+
+  async function load() {
+    const { integrations } = await api(`sites/${site.id}/integrations`);
+    wrap.replaceChildren(
+      h('div', { class: 'card' },
+        h('h2', {}, 'Send new feedback somewhere'),
+        h('form', {
+          class: 'row', onsubmit: async (e) => {
+            e.preventDefault(); err.textContent = '';
+            try {
+              const r = await api(`sites/${site.id}/integrations`, { method: 'POST', body: { kind: kind.value, url: url.value } });
+              url.value = '';
+              if (r.secret) secretCard('Signing secret for the new webhook', r.secret); else secretBox.replaceChildren();
+              load();
+            } catch (x) { err.textContent = x.message; }
+          },
+        }, kind, h('span', { class: 'grow', style: 'min-width:200px' }, url), h('button', { class: 'btn primary', type: 'submit' }, 'Add')),
+        hint, err),
+      secretBox,
+      ...(integrations.length ? integrations.map((i) => h('div', { class: 'card integ' + (i.enabled ? '' : ' off'), 'data-kind': i.kind },
+        h('div', { class: 'row', style: 'justify-content:space-between' },
+          h('div', { style: 'min-width:0' }, h('b', {}, KIND_LABEL[i.kind]), ' ', h('span', { class: 'muted small', style: 'overflow-wrap:anywhere' }, i.url)),
+          h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: i.enabled, 'aria-label': 'Enabled', onchange: async (e) => { try { await api('integrations/' + i.id, { method: 'PATCH', body: { enabled: e.target.checked } }); load(); } catch (x) { toast(x.message); e.target.checked = !e.target.checked; } } }), ' ', i.enabled ? 'On' : 'Off')),
+        h('p', { class: 'small status ' + (i.last_status || 'none'), style: 'margin:10px 0' },
+          i.last_status === 'ok' ? `Last delivery ok, ${when(i.last_at)}` : i.last_status === 'failed' ? `Last delivery failed, ${when(i.last_at)}: ${i.last_error || 'error'}` : 'No deliveries yet'),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn small', type: 'button', onclick: async (e) => { e.target.disabled = true; try { const r = await api(`integrations/${i.id}/test`, { method: 'POST', body: {} }); toast(r.ok ? 'Test sent' : 'Test failed: ' + r.error); } catch (x) { toast(x.message); } load(); } }, 'Send test'),
+          i.kind === 'webhook' ? h('button', { class: 'btn small', type: 'button', onclick: async () => { if (!confirm('Make a new signing secret? The old one stops working.')) return; try { const r = await api(`integrations/${i.id}/secret`, { method: 'POST', body: {} }); secretCard('New signing secret', r.secret); } catch (x) { toast(x.message); } } }, 'New secret') : null,
+          h('button', { class: 'btn small danger', type: 'button', onclick: async () => { if (!confirm('Delete this integration?')) return; try { await api('integrations/' + i.id, { method: 'DELETE' }); load(); } catch (x) { toast(x.message); } } }, 'Delete'))))
+        : [h('div', { class: 'empty' }, 'No integrations yet. Add a webhook, Slack or Discord above.')]));
+  }
+  body.append(wrap);
+  await load();
 }
 
 // ---- routing
@@ -282,7 +367,7 @@ async function route() {
   who.classList.toggle('hidden', !me);
   if (!me) return signIn();
   document.getElementById('me').textContent = me.email;
-  const m = /^#\/site\/([0-9a-f-]{36})(?:\/(widget|settings))?$/.exec(location.hash);
+  const m = /^#\/site\/([0-9a-f-]{36})(?:\/(widget|integrations|settings))?$/.exec(location.hash);
   try { m ? await siteView(m[1], m[2] || 'inbox') : await sitesView(); }
   catch (x) { if (x.message !== 'signed out') root.replaceChildren(h('div', { class: 'empty' }, x.message, h('p', {}, h('a', { href: '#/' }, 'Back to your sites')))); }
 }

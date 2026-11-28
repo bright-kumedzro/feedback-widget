@@ -34,6 +34,9 @@ export async function startDev({ port = 3100, sitePort = 3200, persist = false, 
   const rank = (r) => r.segs.reduce((n, s) => n + (s.startsWith('[...') ? 1 : s.startsWith('[') ? 10 : 100), 0);
   routes.sort((a, b) => rank(b) - rank(a));
   const mods = new Map();
+  const rewrites = (JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')).rewrites || []).map((r) => ({
+    re: new RegExp('^' + r.source.replace(/:\w+\*/, '(.*)') + '$'), dest: r.destination,
+  }));
 
   function match(path) {
     const parts = path.split('/').filter(Boolean).slice(1);
@@ -42,9 +45,10 @@ export async function startDev({ port = 3100, sitePort = 3200, persist = false, 
       let ok = true, i = 0;
       for (let k = 0; k < r.segs.length; k++) {
         const s = r.segs[k];
-        if (s.startsWith('[...')) { query[s.slice(4, -1)] = parts.slice(i); i = parts.length; break; }
         if (i >= parts.length) { ok = false; break; }
-        if (s.startsWith('[')) query[s.slice(1, -1)] = decodeURIComponent(parts[i]); else if (s !== parts[i]) { ok = false; break; }
+        // like Vercel: a [...catch-all] file matches ONE segment only
+        if (s.startsWith('[')) query[s.replace('[...', '[').slice(1, -1)] = decodeURIComponent(parts[i]);
+        else if (s !== parts[i]) { ok = false; break; }
         i++;
       }
       if (ok && i === parts.length) return { r, query };
@@ -62,11 +66,21 @@ export async function startDev({ port = 3100, sitePort = 3200, persist = false, 
     try {
       if (url.pathname === '/__dev/mail') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(mails)); }
       if (url.pathname.startsWith('/api/')) {
-        const m = match(url.pathname);
+        let m = match(url.pathname), extra = {};
+        if (!m) {   // like Vercel: the filesystem first, then vercel.json rewrites
+          for (const rw of rewrites) {
+            const hit = rw.re.exec(url.pathname);
+            if (!hit) continue;
+            const dest = new URL(rw.dest.replace(/:(\w+)\*/g, (_, n) => encodeURIComponent(hit[1] ?? '')).replace(/:\w+\*/g, ''), 'http://x');
+            extra = Object.fromEntries(dest.searchParams);
+            m = match(dest.pathname);
+            break;
+          }
+        }
         if (!m) { res.statusCode = 404; return res.end('{}'); }
         const chunks = []; for await (const c of req) chunks.push(c);
         const raw = Buffer.concat(chunks).toString('utf8');
-        const query = Object.fromEntries(url.searchParams); Object.assign(query, m.query);
+        const query = Object.fromEntries(url.searchParams); Object.assign(query, extra, m.query);
         req.query = query;
         req.body = /^application\/json/i.test(req.headers['content-type'] || '') ? (raw ? (() => { try { return JSON.parse(raw); } catch { return raw; } })() : undefined) : raw || undefined;
         adapt(req, res);

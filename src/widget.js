@@ -90,7 +90,7 @@
     return { browser: b, os: o, device: dev };
   }
 
-  fetch(O + '/api/w/' + encodeURIComponent(KEY), { credentials: 'omit' })
+  fetch(O + '/api/w/' + encodeURIComponent(KEY) + (PV ? '?preview=1' : ''), { credentials: 'omit' })
     .then(function (r) { if (!r.ok) throw 0; return r.json(); })
     .then(init)
     .catch(function () {});   // fail quietly: no config, no button

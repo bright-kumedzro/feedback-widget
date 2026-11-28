@@ -2,7 +2,8 @@
    Tokens are random 32 bytes; only their SHA-256 is stored. Responses never reveal whether an email is allowed or known. */
 import { db } from '../../lib/db.js';
 import { APP_URL, sha256, hit, saltedHash, ipHash, json, readBody, sameOriginJson } from '../../lib/http.js';
-import { sendMail, esc, FROM_NOREPLY } from '../../lib/mail.js';
+import { sendMail, FROM_NOREPLY } from '../../lib/mail.js';
+import { signInEmail } from '../../lib/emails.js';
 import { allowed, normEmail, validEmail, newToken, sessionCookie, clearCookie, cookieToken, SESSION_DAYS, TOKEN_MINUTES } from '../../lib/auth.js';
 
 const fail = (res, e) => {
@@ -37,13 +38,7 @@ async function request(req, res) {
     await q`INSERT INTO login_tokens (token_hash, email, expires_at) VALUES (${sha256(token)}, ${email}, ${exp})`;
     const link = `${APP_URL()}/signin?token=${token}`;   // a page, not the API: opening it consumes nothing
     try {
-      await sendMail({
-        to: email,
-        from: FROM_NOREPLY(),
-        subject: 'Your sign-in link for Feedback',
-        text: `Sign in to Feedback:\n\n${link}\n\nThe link works once and expires in ${TOKEN_MINUTES} minutes. If you did not ask for it, ignore this email.`,
-        html: `<p>Sign in to Feedback:</p><p><a href="${esc(link)}">Sign in</a></p><p style="color:#666">The link works once and expires in ${TOKEN_MINUTES} minutes. If you did not ask for it, ignore this email.</p>`,
-      });
+      await sendMail({ to: email, from: FROM_NOREPLY(), ...signInEmail({ link, minutes: TOKEN_MINUTES }) });
     } catch (e) { console.error('mail error', e?.message); }
   }
   return json(res, 200, { ok: true });

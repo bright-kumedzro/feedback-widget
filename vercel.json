@@ -2,6 +2,9 @@
   "cleanUrls": true,
   "regions": ["lhr1"],
   "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/api/owner/:path*", "destination": "/api/owner?__path=:path*" }
+  ],
   "headers": [
     {
       "source": "/((?!w\\.js|api/|app/preview).*)",
