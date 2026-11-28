@@ -46,6 +46,21 @@ no IP literals or internal names, every DNS answer must be public, connection pi
 Emails are built in `lib/emails.js` (preview them with `node scripts/emails-preview.mjs`). `FROM_NOREPLY` overrides the sign-in sender.
 `npm test` runs `scripts/test.mjs`, `scripts/test-manage.mjs` and `scripts/test-security.mjs` (hostile tests for the abuse caps, outbound deadlines, sign-in hardening, SSRF ranges, redaction, escaping and headers).
 
+## Sitting on top of your own buttons
+
+The launcher honours two CSS custom properties set on the host page's `:root` (they inherit into the widget's shadow root):
+
+```css
+:root { --feedback-offset: 56px; }      /* lift the bottom-left / bottom-right launcher and panel above your own bar */
+:root { --feedback-launcher: hidden; }  /* hide the launcher while your own bottom sheet is open; remove it to show it again */
+```
+
+On phones (480 px and narrower) the launcher also hides itself while the feedback panel is open. The same note, with a Copy button, is in the dashboard's Widget tab.
+
+## Light and dark theme
+
+The site (landing, dashboard, sign-in, 404) has a light and a dark theme, the same token system as brightkumedzro.com. `public/theme.js` (loaded first in every `<head>`, so there is no flash) sets `data-theme` on `<html>` from the saved choice (`localStorage.theme`) or, with none, the system setting, live. Tokens live at the top of `public/app/ui.css`; `node scripts/contrast.mjs` checks WCAG AA for both themes (part of `npm test`). Illustrations come in two sets: `public/illus/*.svg` (dark) and `public/illus/light/*.svg`. The embeddable widget and the emails keep their own theming.
+
 ## Abuse limits and hardening
 - Rate-limit keys bucket IPv6 by /64 (`ipBucket` in `lib/http.js`); IPv4 stays per address.
 - Per site and hour: 10 alert emails, 30 integration deliveries; overall 300 alert emails an hour and 200 sign-in emails an hour.

@@ -11,12 +11,19 @@ const puppeteer = require('puppeteer-core');
 const SHOTS = new URL('../out/shots/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 mkdirSync(SHOTS, { recursive: true });
 
-const dev = await startDev({ quiet: true });
-const APP = 'http://localhost:3100', SITE = 'http://localhost:3200';
+const PORT = +process.env.E2E_PORT || 3100;   // E2E_PORT=3400 npm run e2e moves the app, test site (+100) and webhook catcher (+200)
+const dev = await startDev({ quiet: true, port: PORT, sitePort: PORT + 100 });
+const APP = 'http://localhost:' + PORT, SITE = 'http://localhost:' + (PORT + 100);
 let fails = 0;
 const ok = (c, m) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) { fails++; process.exitCode = 1; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', args: ['--no-sandbox'] });
+// headless Chrome defaults to a light system theme; the pre-existing checks were written against the dark UI, so every page starts as a dark-system visitor (the theme section below overrides this explicitly)
+const darkPage = (np) => async (...a) => { const p = await np(...a); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]); return p; };
+browser.newPage = darkPage(browser.newPage.bind(browser));
+const cbc = browser.createBrowserContext.bind(browser);
+browser.createBrowserContext = async (...a) => { const c = await cbc(...a); c.newPage = darkPage(c.newPage.bind(c)); return c; };
+const shot2 = async (page, name) => { await page.screenshot({ path: SHOTS + 'theme/' + name + '.png' }); };
 const shot = async (page, name, fullPage = false) => { await page.screenshot({ path: SHOTS + name + '.png', fullPage }); console.log('     shot', name); };
 const dialogs = [];
 const shadow = (pg) => (fn, ...a) => pg.evaluate(`(${fn})(document.querySelector('[data-feedback-widget]').shadowRoot, ...${JSON.stringify(a)})`);
@@ -67,20 +74,53 @@ try {
   await p2.close();
 
   // 3. empty overview, add a site
-  await page.waitForSelector('#addform');
+  await page.waitForSelector('#empty-sites');
   ok(await page.$eval('img[src="/illus/no-sites.svg"]', (i) => i.alt === '' && i.loading === 'lazy'), 'empty state uses the illustration slot');
   await page.waitForFunction(() => document.querySelector('img[src="/illus/no-sites.svg"]').complete);
   ok(await page.$eval('img[src="/illus/no-sites.svg"]', (i) => i.naturalWidth > 0), '...and the file ships with the project (no hotlinking)');
   await shot(page, '02-overview-empty');
+  ok(!(await page.$('#addform, #checklist, .scard')), 'empty overview: no inline form, no checklist, no cards; one button');
+  // 3b. the focused add-site dialog: Esc and Cancel leave without creating anything; focus goes back to the trigger
+  await page.click('#add-btn'); await page.waitForSelector('.addm');
+  ok((await page.evaluate(() => location.hash)) === '#/new' && await page.evaluate(() => document.activeElement.id === 'sname') && await page.$eval('#app', (e) => e.inert), 'Add site opens a dialog at #/new: name focused, the page behind is inert');
+  ok(await page.$eval('.addm details.more', (d) => !d.open) && await page.$eval('.addm', (m) => m.innerText.includes('Web address') && m.innerText.toLowerCase().includes('1 add') && m.innerText.includes('Continue')), 'step 1: name + web address, "More options" closed by default');
+  await shot(page, '02b-add-step1');
+  await page.keyboard.press('Escape'); await sleep(300);
+  ok(!(await page.$('.addm')) && (await page.evaluate(() => location.hash)) === '#/' && await page.evaluate(() => document.activeElement.id === 'add-btn') && !(await page.$eval('#app', (e) => e.inert)), 'Esc closes it, returns to the overview and gives focus back to the button');
+  await page.click('#add-btn'); await page.waitForSelector('.addm');
+  for (let n = 0; n < 12; n++) { await page.keyboard.press('Tab'); if (!(await page.evaluate(() => !!document.activeElement.closest('.addm')))) break; }
+  ok(await page.evaluate(() => !!document.activeElement.closest('.addm')), 'focus is trapped inside the dialog');
+  await page.click('#addm-cancel'); await sleep(300);
+  ok(!(await page.$('.addm')) && (await page.evaluate(async () => (await (await fetch('/api/owner/sites', { credentials: 'same-origin' })).json()).sites.length)) === 0, 'Cancel closes it and leaves no half-created site behind');
+  await page.goto(APP + '/app#/new', { waitUntil: 'networkidle0' }); await page.waitForSelector('.addm');
+  ok(await page.$('#empty-sites') !== null, 'the #/new URL opens the dialog over the overview');
+  // validation: plain inline errors
+  await page.click('.addm button[type=submit]');
+  ok((await page.$eval('.addm .err', (e) => e.textContent)).includes('name'), 'empty name: a plain inline error');
   await page.type('#sname', "Kofi's Kente Shop");
-  await page.type('#sdomains', 'localhost');
-  await page.click('#addform button[type=submit]');
-  await page.waitForSelector('.code');
-  const snippet = await page.$eval('.code', (e) => e.firstChild.textContent);
+  await page.type('#sweb', 'not a web address'); await page.click('.addm button[type=submit]');
+  ok((await page.$eval('.addm .err', (e) => e.textContent)).includes('web address'), 'a bad web address: a plain inline error');
+  await page.$eval('#sweb', (e) => { e.value = ''; });
+  await page.type('#sweb', SITE + '/shop?x=1#top');
+  await page.click('.addm button[type=submit]');
+  await page.waitForSelector('.addm .code');
+  const snippet = await page.$eval('.addm .code', (e) => e.firstChild.textContent);
   const key = /data-site="([\w-]+)"/.exec(snippet)[1];
+  ok(key.length === 16 && (await page.$eval('.addm', (m) => m.innerText.includes('Paste this just before </body>') && m.innerText.toLowerCase().includes('2 install'))), 'step 2: one snippet (16-char key), the instruction and the step indicator');
+  const created = await page.evaluate(async () => (await (await fetch('/api/owner/sites', { credentials: 'same-origin' })).json()).sites);
+  ok(created.length === 1 && created[0].domains.join() === 'localhost' && created[0].public_key === key, 'a pasted full URL was reduced to its hostname');
+  ok(await page.$eval('#install-status', (e) => e.innerText.includes('Waiting for your site')), 'live status starts at "Waiting for your site…"');
+  await shot(page, '02c-add-step2');
+  await fetch(`${APP}/api/w/${key}`);   // the widget loads on the customer's site for the first time
+  await page.waitForFunction(() => document.querySelector('#install-status')?.innerText.includes('Connected'), { timeout: 9000 });
+  ok(true, 'the status ticks itself to "Connected" when the widget first loads');
+  await shot(page, '02d-add-connected');
+  await page.click('#addm-done');
+  await page.waitForFunction(() => /^#\/site\/[0-9a-f-]{36}$/.test(location.hash) && document.querySelector('.shead'));
   const siteId = (await page.evaluate(() => location.hash)).split('/')[2];
-  ok(key.length === 16, 'embed snippet shown with a 16-char key');
-  ok(await page.$eval('.side', (s) => s.innerText.includes("Kofi's Kente Shop")), 'the sidebar lists the new site');
+  ok(!(await page.$('.addm')) && await page.$eval('.side', (s) => s.innerText.includes("Kofi's Kente Shop")), 'Done lands on the new site; the sidebar lists it');
+  await page.goto(`${APP}/app#/site/${siteId}/widget`, { waitUntil: 'networkidle0' });
+  await page.waitForSelector('.pv iframe');
   await page.waitForFunction(() => document.querySelector('iframe')?.contentDocument?.querySelector('[data-feedback-widget]'));
   await sleep(500);
   await shot(page, '03-widget-tab', true);
@@ -90,7 +130,7 @@ try {
   await page.click('.swatches button[data-color="#7c3aed"]');
   await page.$eval('#c-label', (e) => { e.value = ''; });
   await page.type('#c-label', 'Tell us');
-  await page.click('.corners button[data-v="bottom-left"]');
+  await page.$eval('.corners', (e) => e.scrollIntoView({ block: 'center' })); await page.click('.corners button[data-v="bottom-left"]');
   await page.click('.choice[data-v="smile"]');
   await clickText(page, '.wgrid .seg button', 'Dark');
   await page.$eval('#c-radius', (e) => { e.value = 22; e.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -110,7 +150,7 @@ try {
   await page.click('.swatches button[data-color="#7c3aed"]');
   await page.$eval('#c-label', (e) => { e.value = ''; });
   await page.type('#c-label', 'Tell us');
-  await page.click('.corners button[data-v="bottom-left"]');
+  await page.$eval('.corners', (e) => e.scrollIntoView({ block: 'center' })); await page.click('.corners button[data-v="bottom-left"]');
   await page.click('.choice[data-v="smile"]');
   await clickText(page, '.wgrid .seg button', 'Dark');
   await page.click('#save-theme');
@@ -127,7 +167,8 @@ try {
   await cust.goto(`${SITE}/?key=${key}`, { waitUntil: 'networkidle0' });
   await cust.waitForFunction(() => document.querySelector('[data-feedback-widget]'));
   const sr = shadow(cust);
-  ok(await sr((r) => r.querySelector('.lb').textContent === 'Tell us' && r.querySelector('.w').className.includes('bl')), 'customer site gets the saved theme');
+  const custTheme = await sr((r) => ({ lb: r.querySelector('.lb').textContent, cls: r.querySelector('.w').className }));
+  ok(custTheme.lb === 'Tell us' && custTheme.cls.includes('bl'), 'customer site gets the saved theme: ' + JSON.stringify(custTheme));
   await shot(cust, '05-customer-launcher');
   await cust.evaluate(() => document.querySelector('[data-feedback-widget]').shadowRoot.querySelector('.l').click());
   await sleep(300);
@@ -186,6 +227,29 @@ try {
   const over = await m320.evaluate(() => { const p = document.querySelector('[data-feedback-widget]').shadowRoot.querySelector('.p'); return { sw: p.scrollWidth, cw: p.clientWidth, doc: document.documentElement.scrollWidth }; });
   ok(over.sw <= over.cw && over.doc <= 320, 'at 320 px nothing overflows horizontally');
   await shot(m320, '09-mobile-320');
+
+  // 6b. host-page CSS custom properties: --feedback-offset lifts the launcher and panel, --feedback-launcher hides the launcher
+  const hp = await (await browser.createBrowserContext()).newPage();
+  await hp.setViewport({ width: 1000, height: 700 });
+  await hp.goto(`${SITE}/?key=${key}`, { waitUntil: 'networkidle0' });
+  await hp.waitForFunction(() => document.querySelector('[data-feedback-widget]'));
+  const geo = () => hp.evaluate(() => { const r = document.querySelector('[data-feedback-widget]').shadowRoot, l = r.querySelector('.l'), p = r.querySelector('.p'); return { gap: innerHeight - l.getBoundingClientRect().bottom, vis: getComputedStyle(l).visibility, pgap: p.hidden ? null : innerHeight - p.getBoundingClientRect().bottom }; });
+  const base = await geo();
+  await hp.evaluate(() => document.documentElement.style.setProperty('--feedback-offset', '56px')); await sleep(100);
+  const lifted = await geo();
+  ok(Math.abs(lifted.gap - base.gap - 56) < 1, '--feedback-offset: 56px lifts the launcher by 56px (' + base.gap + ' -> ' + lifted.gap + ')');
+  await hp.evaluate(() => document.querySelector('[data-feedback-widget]').shadowRoot.querySelector('.l').click()); await sleep(1700);
+  const open = await geo();
+  ok(open.pgap !== null && open.pgap >= 76 + 56 - 1, '...and lifts the open panel above it too (panel gap ' + open.pgap + ')');
+  await hp.keyboard.press('Escape');
+  await hp.evaluate(() => { document.documentElement.style.removeProperty('--feedback-offset'); document.documentElement.style.setProperty('--feedback-launcher', 'hidden'); }); await sleep(100);
+  ok((await geo()).vis === 'hidden' && base.vis === 'visible', '--feedback-launcher: hidden hides the launcher');
+  await hp.evaluate(() => document.documentElement.style.removeProperty('--feedback-launcher')); await sleep(100);
+  ok((await geo()).vis === 'visible' && Math.abs((await geo()).gap - base.gap) < 1, 'removing both properties restores the launcher where it was');
+  await hp.setViewport({ width: 390, height: 780, isMobile: true, hasTouch: true }); await sleep(200);
+  await hp.evaluate(() => document.querySelector('[data-feedback-widget]').shadowRoot.querySelector('.l').click()); await sleep(1700);
+  ok((await geo()).vis === 'hidden', 'on a phone, the open panel hides the launcher (bottom sheet)');
+  await hp.close();
 
   // 7. inbox
   await page.goto(`${APP}/app#/site/${siteId}`, { waitUntil: 'networkidle0' });
@@ -255,11 +319,14 @@ try {
   await page.waitForSelector('.scard');
   ok(await page.$eval('.scard', (c) => c.innerText.includes('Live') && c.querySelectorAll('svg.bars rect').length === 30 && c.querySelector('.face')), 'site card: status, 30-day bars, rating face, latest message');
   await shot(page, '12-overview');
+  ok(!(await page.$('#addform, #checklist')), 'overview with sites: no inline form and no setup checklist');
   await page.goto(APP + '/app#/new', { waitUntil: 'networkidle0' });
-  await page.waitForSelector('#addform');
-  await page.type('#sname', 'Second site'); await page.click('#addform button[type=submit]');
-  await page.waitForSelector('.code');
-  const key2 = (/data-site="([\w-]+)"/.exec(await page.$eval('.code', (e) => e.firstChild.textContent)))[1];
+  await page.waitForSelector('.addm');
+  await page.type('#sname', 'Second site'); await page.click('.addm button[type=submit]');
+  await page.waitForSelector('.addm .code');
+  const key2 = (/data-site="([\w-]+)"/.exec(await page.$eval('.addm .code', (e) => e.firstChild.textContent)))[1];
+  await page.click('#addm-done');
+  await page.waitForFunction(() => /^#\/site\/[0-9a-f-]{36}$/.test(location.hash));
   const id2 = (await page.evaluate(() => location.hash)).split('/')[2];
   await page.goto(`${APP}/app#/site/${id2}`, { waitUntil: 'networkidle0' });
   await page.waitForSelector('#checklist');
@@ -297,14 +364,14 @@ try {
   process.env.FEEDBACK_ALLOW_LOCAL = '1';
   const got = [];
   const cap = createServer((rq, rs) => { let b = ''; rq.on('data', (d) => (b += d)); rq.on('end', () => { got.push({ h: rq.headers, b }); rs.writeHead(200); rs.end('ok'); }); });
-  await new Promise((r) => cap.listen(3300, '127.0.0.1', r));
+  await new Promise((r) => cap.listen(PORT + 200, '127.0.0.1', r));
   await page.goto(`${APP}/app#/site/${siteId}/integrations`, { waitUntil: 'networkidle0' });
   await page.waitForSelector('#card-slack');
   ok(await page.$eval('#card-whatsapp', (c) => c.innerText.includes('Coming soon')), 'WhatsApp is a "coming soon" card');
   await page.type('#card-slack .i-url', 'http://example.com/nope'); await page.click('#card-slack button[type=submit]');
   await page.waitForFunction(() => document.querySelector('#card-slack .err')?.textContent.length > 5);
   ok(true, 'a Slack URL that is not hooks.slack.com is refused with a message');
-  await page.type('#card-webhook .i-url', 'http://localhost:3300/hook'); await page.click('#card-webhook button[type=submit]');
+  await page.type('#card-webhook .i-url', 'http://localhost:' + (PORT + 200) + '/hook'); await page.click('#card-webhook button[type=submit]');
   await page.waitForSelector('#secret-value');
   const secret = await page.$eval('#secret-value', (e) => e.firstChild.textContent);
   ok(/^whsec_/.test(secret), 'webhook connected; signing secret shown once');
@@ -397,6 +464,123 @@ try {
   ok(await nfp.evaluate(async () => { const i = document.querySelector('img[src="/illus/not-found.svg"]'); return !!i && i.alt === '' && i.naturalWidth > 0 && document.querySelector('h1').innerText.includes('This page wandered off') && !!document.querySelector('a[href="/"]') && !!document.querySelector('a[href="/app"]') && !!document.querySelector('a[href="https://www.brightkumedzro.com"]') && !!document.querySelector('a[href="https://storyset.com"]'); }), 'the 404 page renders: illustration, heading, Go home, Open dashboard, portfolio and Storyset links');
   await shot(nfp, '18-not-found');
   await nfp.close();
+
+  // 12e. light and dark themes: screenshots, persistence, first paint, system preference, illustration variants
+  const cookies = await page.cookies();
+  const TH = SHOTS + 'theme/';
+  mkdirSync(TH, { recursive: true });
+  const vis = (pg, sel) => pg.$eval(sel, (e) => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0);
+  const themed = async (theme, vp, fn, { system = 'dark', motion = null, signedIn = true, saved = true } = {}) => {
+    const ctx2 = await browser.createBrowserContext();
+    const pg = await ctx2.newPage();
+    await pg.setViewport(vp);
+    pg.setDefaultTimeout(60000); pg.setDefaultNavigationTimeout(90000);
+    pg.on('pageerror', (e) => { console.log('pageerror', e.message); fails++; });
+    await pg.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: system }, ...(motion ? [{ name: 'prefers-reduced-motion', value: motion }] : [])]);
+    if (signedIn) await pg.setCookie(...cookies);
+    // seed the saved choice once per tab (sessionStorage survives reloads), so reload/navigation checks see the page's own choice
+    if (saved) await pg.evaluateOnNewDocument((t) => { try { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('theme', t); sessionStorage.setItem('seeded', '1'); } } catch { /* none */ } }, theme);
+    await pg.evaluateOnNewDocument(() => document.addEventListener('DOMContentLoaded', () => { window.__dcl = document.documentElement.getAttribute('data-theme'); }));
+    try { return await fn(pg); } finally { await ctx2.close(); }
+  };
+  const DESK = { width: 1440, height: 900 }, MOB = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+  const noScroll = (pg, label) => pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1).then((v) => ok(v, label + ': no horizontal scroll'));
+  const SCREENS = [
+    ['landing', '/', async (pg) => { await pg.waitForFunction(() => document.querySelector('[data-feedback-widget]')); await pg.evaluate(() => document.getElementById('demo').scrollIntoView({ block: 'center' })); await sleep(400); }, { motion: 'reduce' }],
+    ['dash-overview', '/app#/', (pg) => pg.waitForSelector('.scard')],
+    ['dash-inbox', `/app#/site/${siteId}`, (pg) => pg.waitForSelector('.fbrow')],
+    ['dash-drawer', `/app#/site/${siteId}`, async (pg) => { await pg.waitForSelector('.fbrow'); await pg.$eval('.fbrow .msg', (e) => e.click()); await pg.waitForSelector('.drawer'); await sleep(400); }],
+    ['dash-widget', `/app#/site/${siteId}/widget`, async (pg) => { await pg.waitForSelector('.pv iframe'); await pg.waitForFunction(() => document.querySelector('iframe')?.contentDocument?.querySelector('[data-feedback-widget]')); await sleep(500); }],
+    ['dash-integrations', `/app#/site/${siteId}/integrations`, (pg) => pg.waitForSelector('#card-slack')],
+    ['dash-settings', `/app#/site/${siteId}/settings`, (pg) => pg.waitForSelector('#s-name')],
+    ['dash-empty', `/app#/site/${id2}`, (pg) => pg.waitForSelector('#empty img')],
+    ['dash-error', '/app#/', async (pg) => { await pg.waitForSelector('.center img.illus'); }, { intercept: true }],
+    ['signin-app', '/app', (pg) => pg.waitForSelector('#email'), { signedIn: false }],
+    ['signin-link', '/signin?token=nope', (pg) => pg.waitForSelector('#err:not(:empty)'), { signedIn: false, wait: 'domcontentloaded' }],   // the page's own POST never settles in puppeteer's network-idle view
+    ['add-step1', '/app#/new', (pg) => pg.waitForSelector('.addm #sname')],
+    ['add-step2', '/app#/new', async (pg) => { await pg.waitForSelector('.addm #sname'); await pg.type('#sname', 'Theme shop'); await pg.type('#sweb', 'themeshop.example'); await pg.click('.addm button[type=submit]'); await pg.waitForSelector('.addm .code'); await sleep(300); }],
+    ['not-found', '/no/such/page', (pg) => pg.waitForSelector('img.illus'), { signedIn: false }],
+  ];
+  for (const theme of ['light', 'dark']) {
+    for (const [vpName, vp] of [['desktop', DESK], ['mobile', MOB]]) {
+      for (const [name, path, ready, opts = {}] of SCREENS) {
+        await themed(theme, vp, async (pg) => {
+          if (opts.intercept) { await pg.setRequestInterception(true); pg.on('request', (r) => (r.url().endsWith('/api/owner/sites') ? r.respond({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }) : r.continue())); }
+          await pg.goto(APP + path, { waitUntil: opts.wait || 'networkidle0' });
+          await ready(pg);
+          await sleep(250);
+          ok((await pg.evaluate(() => document.documentElement.getAttribute('data-theme'))) === theme, `${name} ${vpName}: data-theme=${theme}`);
+          if (name !== 'dash-drawer') await noScroll(pg, `${name} ${theme} ${vpName}`);
+          await shot2(pg, `${theme}-${vpName}-${name}`);
+        }, { motion: opts.motion, signedIn: opts.signedIn !== false });
+      }
+    }
+  }
+
+  // toggle: icon, aria-label, focus ring, persistence across reload and across pages; saved choice present before first paint
+  await themed('dark', DESK, async (pg) => {
+    await pg.goto(APP + '/', { waitUntil: 'networkidle0' });
+    ok(await pg.$eval('.nav [data-theme-toggle]', (b) => b.getAttribute('aria-label') === 'Switch to light mode'), 'dark: the landing toggle says "Switch to light mode"');
+    ok(await pg.evaluate(() => window.__dcl) === 'dark', 'a saved choice is on <html> by DOMContentLoaded (landing)');
+    await pg.focus('.nav a.btn'); await pg.keyboard.press('Tab');
+    ok(await pg.$eval('.nav [data-theme-toggle]', (b) => { const s = getComputedStyle(b); return document.activeElement === b && s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2; }), 'the toggle has a visible keyboard focus ring');
+    await pg.click('.nav [data-theme-toggle]');
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme === 'light' && localStorage.getItem('theme') === 'light'), 'clicking flips to light and saves it');
+    ok(await pg.$eval('.nav [data-theme-toggle]', (b) => b.getAttribute('aria-label') === 'Switch to dark mode') && await vis(pg, '.nav .i-moon') && !(await vis(pg, '.nav .i-sun')), 'light: label "Switch to dark mode" and the moon icon');
+    ok(await pg.$eval('meta[name="theme-color"][data-for="light"]', (m) => m.media === 'all') && await pg.$eval('meta[name="theme-color"][data-for="dark"]', (m) => m.media === 'not all'), 'theme-color meta follows the chosen theme');
+    await pg.reload({ waitUntil: 'networkidle0' });
+    ok(await pg.evaluate(() => window.__dcl) === 'light', 'after reload the saved light choice is applied before first paint');
+    await pg.goto(APP + '/app', { waitUntil: 'networkidle0' }); await pg.waitForSelector('.scard');
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light' && await pg.evaluate(() => window.__dcl) === 'light', 'the choice carries to the dashboard');
+    ok(await pg.$eval('.side [data-theme-toggle]', (b) => getComputedStyle(b).display !== 'none'), 'dashboard sidebar footer has the toggle');
+    await pg.click('.side [data-theme-toggle]');
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme === 'dark' && localStorage.getItem('theme') === 'dark'), 'the dashboard toggle flips back to dark');
+    await pg.goto(APP + '/no/such/page', { waitUntil: 'networkidle0' });
+    ok(await pg.evaluate(() => window.__dcl) === 'dark' && await pg.$eval('.theme-toggle.corner', (b) => getComputedStyle(b).display !== 'none'), 'the choice carries to the 404 page, which has a corner toggle');
+    await pg.goto(APP + '/signin?token=x', { waitUntil: 'domcontentloaded' }); await pg.waitForSelector('.theme-toggle.corner');
+    ok(await pg.evaluate(() => window.__dcl) === 'dark' && await pg.$eval('.theme-toggle.corner', (b) => getComputedStyle(b).display !== 'none'), '...and to sign-in, which has a corner toggle');
+  }, { system: 'light' });
+  await themed('dark', MOB, async (pg) => {
+    await pg.goto(APP + '/app#/', { waitUntil: 'networkidle0' }); await pg.waitForSelector('.topbar .theme-toggle');
+    ok(await pg.$eval('.topbar .theme-toggle', (b) => getComputedStyle(b).display !== 'none' && b.getBoundingClientRect().width >= 32), 'the mobile top bar has the toggle');
+    await pg.click('.topbar .theme-toggle');
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme === 'light'), 'mobile toggle works');
+  });
+
+  // no saved choice: follow the system, live
+  await themed('', DESK, async (pg) => {
+    await pg.goto(APP + '/', { waitUntil: 'networkidle0' });
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme === 'dark' && window.__dcl === 'dark' && localStorage.getItem('theme') === null), 'no saved choice + dark system: dark');
+    await pg.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]); await sleep(150);
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light' && await pg.evaluate(() => getComputedStyle(document.body).backgroundColor) === 'rgb(255, 255, 255)', 'the system switching to light is followed live, no reload');
+    await pg.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]); await sleep(150);
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await pg.evaluate(() => getComputedStyle(document.body).backgroundColor) === 'rgb(12, 12, 12)', '...and back to dark');
+    await pg.click('.nav [data-theme-toggle]');
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme === 'light' && localStorage.getItem('theme') === 'light'), 'toggling with no saved choice saves the opposite of the system theme');
+    await pg.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]); await pg.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]); await sleep(150);
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light', 'once chosen, the system no longer overrides it');
+  }, { saved: false, system: 'dark', signedIn: false });
+  await themed('', DESK, async (pg) => {
+    await pg.goto(APP + '/', { waitUntil: 'networkidle0' });
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme === 'light' && getComputedStyle(document.body).backgroundColor === 'rgb(255, 255, 255)'), 'no saved choice + light system: light');
+  }, { saved: false, system: 'light', signedIn: false });
+
+  // the right illustration variant per theme: visible one loaded, the other hidden and never fetched
+  for (const theme of ['light', 'dark']) {
+    const other = theme === 'light' ? 'dark' : 'light';
+    await themed(theme, DESK, async (pg) => {
+      const reqs = [];
+      pg.on('request', (r) => { if (r.url().includes('/illus/')) reqs.push(new URL(r.url()).pathname); });
+      await pg.goto(APP + '/no/such/page', { waitUntil: 'networkidle0' });
+      const want = theme === 'light' ? '/illus/light/not-found.svg' : '/illus/not-found.svg', not = theme === 'light' ? '/illus/not-found.svg' : '/illus/light/not-found.svg';
+      ok(await vis(pg, `img.il-${theme}`) && !(await vis(pg, `img.il-${other}`)), `404 ${theme}: the ${theme} illustration shows, the ${other} one is display:none`);
+      ok(await pg.$eval(`img.il-${theme}`, (i) => i.naturalWidth > 0 && i.alt === '' && i.loading === 'lazy'), `404 ${theme}: ${want} is loaded, decorative and lazy`);
+      ok(reqs.includes(want) && !reqs.includes(not), `404 ${theme}: only the ${theme} file was fetched`);
+      await pg.goto(APP + `/app#/site/${id2}`, { waitUntil: 'networkidle0' }); await pg.waitForSelector('#empty img');
+      ok(await vis(pg, `#empty img.il-${theme}`) && !(await vis(pg, `#empty img.il-${other}`)) && await pg.$eval(`#empty img.il-${theme}`, (i, t) => i.src.includes(t === 'light' ? '/illus/light/' : '/illus/') && i.naturalWidth > 0, theme), `dashboard empty state ${theme}: right variant shown and loaded`);
+    });
+  }
+  ok(true, 'theme screenshots in out/shots/theme/ (desktop 1440x900, mobile 390x844)');
 
   // 13. delete the site by typing its name; sign out
   await page.goto(`${APP}/app#/site/${siteId}/settings`, { waitUntil: 'networkidle0' }); await page.waitForSelector('#s-confirm');

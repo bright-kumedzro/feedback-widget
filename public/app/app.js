@@ -39,8 +39,10 @@ const BRAND = { slack: 'M5.04 15.16a2.53 2.53 0 0 1-2.52 2.53A2.53 2.53 0 0 1 0 
 const brandIcon = (k) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = `<path d="${BRAND[k]}"/>`; return s; };   // eslint-disable-line
 const markSvg = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 32 32'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = '<rect width="32" height="32" rx="9" fill="#0c0c0c" stroke="#2e2e2e"/><rect x="5.5" y="6.5" width="21" height="15" rx="5.5" fill="#f1f1ef"/><path fill="#33adff" d="M9 20h6.5L10.4 26.2a.9.9 0 0 1-1.6-.5z"/><circle cx="11.5" cy="14" r="1.7" fill="#0c0c0c"/><circle cx="16" cy="14" r="1.7" fill="#0c0c0c"/><circle cx="20.5" cy="14" r="1.7" fill="#0c0c0c"/>'; return s; };   // eslint-disable-line
 const lockup = (href = '#/') => h('a', { class: 'lockup', href, 'aria-label': 'Feedback by Bright Kumedzro' }, markSvg(), h('span', {}, h('b', {}, 'Feedback'), h('small', {}, 'by Bright Kumedzro')));
+const themeBtn = () => { const b = h('button', { class: 'iconbtn theme-toggle', type: 'button', 'data-theme-toggle': '', 'aria-label': window.fbTheme ? window.fbTheme.label() : 'Switch to light mode' }); const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'ic i-sun'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'; const m = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); m.setAttribute('viewBox', '0 0 24 24'); m.setAttribute('class', 'ic i-moon'); m.setAttribute('aria-hidden', 'true'); m.innerHTML = '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'; b.append(s, m); return b; };
 // illustrations: Storyset files live in /illus (placeholders until the owner drops the real ones in), decorative and lazy
-const illus = (name, size = 200) => h('img', { src: `/illus/${name}.svg`, alt: '', width: size, height: Math.round(size * 0.75), loading: 'lazy', decoding: 'async', style: { display: 'block', margin: '0 auto 14px', maxWidth: '100%', height: 'auto' } });
+// Two <img>s (dark art in /illus, light originals in /illus/light); CSS shows the one for the current theme, and the hidden one is lazy + display:none so it is never fetched.
+const illus = (name, size = 200) => ['dark', 'light'].map((v) => h('img', { class: 'illus il-' + v, src: v === 'dark' ? `/illus/${name}.svg` : `/illus/light/${name}.svg`, alt: '', width: size, height: Math.round(size * 0.75), loading: 'lazy', decoding: 'async' }));
 
 // which picture and headline an error gets: offline, rate limited (HTTP 429) or the generic one
 const stateArt = (x) => (x.offline ? 'offline' : x.status === 429 ? 'too-many' : 'error');
@@ -86,7 +88,7 @@ function mono(site, cls = '') {
 const face = (n, sm) => { const s = SCALE[n]; return h('span', { class: 'face' + (sm ? ' sm' : '') + (s ? '' : ' none'), style: s ? { '--c': s.color } : {}, title: s ? s.word : 'No rating', role: 'img', 'aria-label': s ? `${s.n} of 5, ${s.word}` : 'No rating' }, s ? s.face : '·'); };
 const statusOf = (s) => (s.active === false ? ['paused', 'Paused'] : !s.total ? ['wait', 'Waiting for first feedback'] : ['live', 'Live']);
 const statusPill = (s) => { const [k, t] = statusOf(s); return h('span', { class: 'status ' + k }, h('i'), t); };
-const avg = (s) => (s.avg_rating ? h('span', { class: 'v' }, face(Math.round(s.avg_rating), true), s.avg_rating.toFixed(1)) : h('span', { class: 'v', style: { color: 'var(--faint)' } }, '-'));
+const avg = (s) => (s.avg_rating ? h('span', { class: 'v' }, face(Math.round(s.avg_rating), true), s.avg_rating.toFixed(1)) : h('span', { class: 'v', style: { color: 'var(--mute)' } }, '-'));
 
 function flushPending() { for (const [, p] of pendingDeletes) { clearTimeout(p.timer); p.run(true); } pendingDeletes = new Map(); }
 addEventListener('pagehide', flushPending);
@@ -97,23 +99,23 @@ function shell(content, active) {
   const sites = S.sites;
   const sideList = h('div', { class: 'navl' }, h('div', { class: 'lbl' }, 'Sites'),
     sites.map((s) => h('a', { href: '#/site/' + s.id, 'aria-current': active === s.id ? 'page' : null }, mono(s), h('span', { class: 'nm' }, s.name), s.active === false ? h('i', { class: 'pdot', title: 'Paused' }) : null, s.new_count ? h('span', { class: 'badge' }, s.new_count) : null)),
-    h('a', { href: '#/new', id: 'add-site-link' }, h('span', { class: 'mono', style: { '--t': '#8d8d8d' } }, '+'), h('span', { class: 'nm' }, 'Add site')));
+    h('a', { href: '#/new', id: 'add-site-link', onclick: (e) => { S.addFrom = 'add-site-link'; if (S.view === 'home') { e.preventDefault(); openAdd(); } } }, h('span', { class: 'mono', style: { '--t': 'var(--soft)' } }, '+'), h('span', { class: 'nm' }, 'Add site')));
   const side = h('aside', { class: 'side' }, lockup(),
     h('nav', { class: 'navl', 'aria-label': 'Main' }, h('a', { href: '#/', 'aria-current': active === 'home' ? 'page' : null }, ic('grid'), h('span', { class: 'nm' }, 'Overview'))),
     sideList,
-    h('div', { class: 'acct' }, h('span', { class: 'em', title: S.me.email }, S.me.email), h('button', { class: 'iconbtn', id: 'logout', type: 'button', 'data-tip': 'Sign out', 'aria-label': 'Sign out', onclick: signOut }, ic('logout'))),
+    h('div', { class: 'acct' }, h('span', { class: 'em', title: S.me.email }, S.me.email), themeBtn(), h('button', { class: 'iconbtn', id: 'logout', type: 'button', 'data-tip': 'Sign out', 'aria-label': 'Sign out', onclick: signOut }, ic('logout'))),
     h('p', { class: 'byline' }, h('a', { href: 'https://www.brightkumedzro.com', target: '_blank', rel: 'noopener' }, 'Feedback by Bright Kumedzro'), ' · Illustrations by ', h('a', { href: 'https://storyset.com', target: '_blank', rel: 'noopener' }, 'Storyset')));
   const cur = sites.find((s) => s.id === active);
   let menu = null;
   const sw = h('button', { class: 'btn sm', type: 'button', id: 'switcher', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => {
     if (menu) { menu.remove(); menu = null; sw.setAttribute('aria-expanded', 'false'); return; }
     menu = h('div', { class: 'menu', role: 'menu' }, h('a', { class: 'sheet-row', href: '#/' }, ic('grid'), 'Overview'), sites.map((s) => h('a', { class: 'sheet-row', href: '#/site/' + s.id }, mono(s), s.name, s.new_count ? h('span', { class: 'badge', style: { marginLeft: 'auto' } }, s.new_count) : null)),
-      h('a', { class: 'sheet-row', href: '#/new' }, ic('plus'), 'Add site'), h('button', { class: 'sheet-row', type: 'button', onclick: signOut }, ic('logout'), 'Sign out'),
+      h('a', { class: 'sheet-row', href: '#/new', onclick: (e) => { S.addFrom = 'switcher'; if (S.view === 'home') { e.preventDefault(); openAdd(); } } }, ic('plus'), 'Add site'), h('button', { class: 'sheet-row', type: 'button', onclick: signOut }, ic('logout'), 'Sign out'),
       h('p', { class: 'small muted', style: { margin: '8px 10px 2px' } }, h('a', { href: 'https://www.brightkumedzro.com', target: '_blank', rel: 'noopener' }, 'Feedback by Bright Kumedzro'), ' · Illustrations by ', h('a', { href: 'https://storyset.com', target: '_blank', rel: 'noopener' }, 'Storyset')));
     sw.parentElement.append(menu); sw.setAttribute('aria-expanded', 'true');
     menu.addEventListener('click', () => { menu?.remove(); menu = null; });
   } }, cur ? cur.name : 'Menu', ic('chev'));
-  const top = h('header', { class: 'topbar' }, lockup(), h('div', { class: 'switcher' }, sw));
+  const top = h('header', { class: 'topbar' }, lockup(), h('div', { class: 'row', style: { gap: '6px', flexWrap: 'nowrap' } }, themeBtn(), h('div', { class: 'switcher' }, sw)));
   $app.replaceChildren(h('div', { class: 'shell' }, side, h('div', {}, top, h('main', { class: 'main', id: 'main' }, content))));
 }
 async function signOut() {
@@ -147,20 +149,88 @@ function signIn(err) {
 const sent = (address) => h('div', { class: 'center' }, lockup('/'), h('h1', {}, 'Check your email. ', h('span', { class: 'rest' }, `If ${address} can sign in, a link is on its way. It works once and expires in 15 minutes.`)),
   h('p', { style: { marginTop: '24px' } }, h('button', { class: 'btn', type: 'button', onclick: () => signIn() }, 'Use a different email')));
 
-// ---------- add site
-function addForm(onDone) {
-  const name = h('input', { type: 'text', id: 'sname', maxlength: 60, placeholder: 'My shop', required: true });
-  const domains = h('input', { type: 'text', id: 'sdomains', placeholder: 'myshop.com, www.myshop.com' });
-  const err = h('p', { class: 'err', role: 'alert' });
-  return h('form', { class: 'card', id: 'addform', onsubmit: async (e) => {
-    e.preventDefault(); err.textContent = '';
-    try { const s = await api('sites', { method: 'POST', body: { name: name.value, domains: domains.value } }); await loadSites(); location.hash = '#/site/' + s.id + '/widget'; }
-    catch (x) { err.textContent = x.message; }
-  } },
-    h('h3', {}, 'Add a site'),
-    h('div', { class: 'field', style: { marginTop: '16px' } }, h('label', { class: 'f', for: 'sname' }, 'Name'), name),
-    h('div', { class: 'field' }, h('label', { class: 'f', for: 'sdomains' }, 'Domains that may send feedback'), domains, h('div', { class: 'hint' }, 'Hostnames separated by commas; *.example.com covers subdomains. Leave empty while you set up and it accepts feedback from anywhere.')),
-    h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Add site'), onDone ? h('button', { class: 'btn', type: 'button', onclick: onDone }, 'Cancel') : null), err);
+// ---------- add site: a focused two-step dialog over the overview (also opened by the #/new route)
+//   step 1: name + web address (more options closed); step 2: the snippet and a live "Connected" tick. The site is only created on Continue.
+const hostOf = (v) => { v = String(v || '').trim(); if (!v) return ''; try { return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : 'https://' + v).hostname.toLowerCase().replace(/\.$/, ''); } catch { return ''; } };
+const goodHost = (x) => x === 'localhost' || (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(x) && !/^[\d.]+$/.test(x));
+let addM = null;
+function closeAdd({ refresh = false } = {}) {
+  if (!addM) return;
+  const { scrim, modal, onKey, timer } = addM, back = S.addFrom;
+  addM = null;
+  clearInterval(timer); document.removeEventListener('keydown', onKey, true);
+  scrim.remove(); modal.remove(); $app.inert = false; $app.removeAttribute('aria-hidden');
+  if (location.hash === '#/new') history.replaceState(null, '', '#/');
+  const go = () => (document.getElementById(back) || document.getElementById('add-btn') || document.getElementById('switcher'))?.focus();
+  if (refresh) overview().then(go); else go();
+}
+function openAdd() {
+  if (addM) return;
+  if (location.hash !== '#/new') history.pushState(null, '', '#/new');
+  const scrim = h('div', { class: 'scrim', onclick: () => closeAdd() });
+  const body = h('div');
+  const modal = h('div', { class: 'modal addm', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'addm-title' });
+  const closeBtn = h('button', { class: 'iconbtn x', type: 'button', id: 'addm-close', 'aria-label': 'Close', onclick: () => closeAdd({ refresh: !!addM.site }) }, ic('x'));
+  const stepper = (n) => h('p', { class: 'stepper', 'aria-label': 'Step ' + n + ' of 2' }, h('b', { class: n === 1 ? 'on' : '' }, '1 Add'), h('span', {}, '·'), h('b', { class: n === 2 ? 'on' : '' }, '2 Install'));
+  modal.append(closeBtn, body);
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeAdd({ refresh: !!addM?.site }); return; }
+    if (e.key !== 'Tab') return;
+    const f = [...modal.querySelectorAll('a[href],button:not(:disabled),input,select,textarea,summary,[tabindex="0"]')].filter((x) => x.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (!modal.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  addM = { scrim, modal, onKey, timer: null, site: null };
+  document.addEventListener('keydown', onKey, true);
+  onRoute(() => { if (addM) { const m = addM; addM = null; clearInterval(m.timer); document.removeEventListener('keydown', m.onKey, true); $app.inert = false; $app.removeAttribute('aria-hidden'); } });
+  document.body.append(scrim, modal);
+  $app.inert = true; $app.setAttribute('aria-hidden', 'true');
+
+  const stepOne = () => {
+    const name = h('input', { type: 'text', id: 'sname', maxlength: 60, placeholder: 'My shop', required: true, autocomplete: 'off' });
+    const web = h('input', { type: 'text', id: 'sweb', placeholder: 'myshop.com', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', inputmode: 'url' });
+    const more = h('input', { type: 'text', id: 'sdomains', placeholder: 'myshop.com, www.myshop.com, *.myshop.com', autocomplete: 'off', spellcheck: 'false' });
+    const err = h('p', { class: 'err', role: 'alert' });
+    const btn = h('button', { class: 'btn primary', type: 'submit' }, 'Continue');
+    web.addEventListener('blur', () => { const x = hostOf(web.value); if (x && web.value.trim() !== x) web.value = x; });   // a pasted full URL shrinks to its hostname
+    const form = h('form', { novalidate: true, onsubmit: async (e) => {
+      e.preventDefault(); err.textContent = '';
+      const nm = name.value.trim();
+      if (!nm) { err.textContent = 'Give the site a name, so you can tell your sites apart.'; name.focus(); return; }
+      let domains = '';
+      if (more.value.trim()) domains = more.value;
+      else if (web.value.trim()) {
+        const x = hostOf(web.value);
+        if (!goodHost(x)) { err.textContent = 'That does not look like a web address. Try something like myshop.com.'; web.focus(); return; }
+        domains = [x, x === 'localhost' ? null : x.startsWith('www.') ? x.slice(4) : 'www.' + x].filter(Boolean).join(', ');
+      }
+      btn.disabled = true;
+      try { const site = await api('sites', { method: 'POST', body: { name: nm, domains } }); addM.site = site; await loadSites(); stepTwo(site); }
+      catch (x) { err.textContent = x.message; btn.disabled = false; }
+    } },
+      h('div', { class: 'field' }, h('label', { class: 'f', for: 'sname' }, 'Name'), name),
+      h('div', { class: 'field' }, h('label', { class: 'f', for: 'sweb' }, 'Web address'), web, h('div', { class: 'hint' }, 'Only this site can send feedback. Leave it empty to accept feedback from anywhere while you set up.')),
+      h('details', { class: 'more' }, h('summary', {}, 'More options'),
+        h('div', { class: 'field', style: { marginTop: '12px' } }, h('label', { class: 'f', for: 'sdomains' }, 'Several domains'), more, h('div', { class: 'hint' }, 'Hostnames separated by commas; *.example.com covers subdomains. This replaces the web address above.'))),
+      err, h('div', { class: 'row', style: { marginTop: '8px' } }, btn, h('button', { class: 'btn', type: 'button', id: 'addm-cancel', onclick: () => closeAdd() }, 'Cancel')));
+    body.replaceChildren(stepper(1), h('h2', { id: 'addm-title' }, 'Add a site'), h('p', { class: 'muted', style: { margin: '6px 0 20px' } }, 'Two quick steps, and nothing else to set up.'), form);
+    name.focus();
+  };
+  const stepTwo = (site) => {
+    const dom = domainOf(site);
+    const status = h('p', { class: 'live wait', id: 'install-status', role: 'status' }, h('i'), h('span', {}, 'Waiting for your site…'));
+    const tick = () => { status.className = 'live ok'; status.querySelector('span').textContent = 'Connected ✓'; };
+    body.replaceChildren(stepper(2), h('h2', { id: 'addm-title' }, 'Install it'), h('p', { class: 'muted', style: { margin: '6px 0 14px' } }, 'Paste this just before </body> on every page.'),
+      codeBlock(snippetFor(site)), status,
+      h('div', { class: 'row', style: { marginTop: '18px' } }, h('button', { class: 'btn primary', type: 'button', id: 'addm-done', onclick: () => { closeAdd(); location.hash = '#/site/' + site.id; } }, 'Done'),
+        dom ? h('a', { class: 'btn', href: 'https://' + dom, target: '_blank', rel: 'noopener' }, 'Open ' + dom) : null));
+    addM.timer = setInterval(async () => { try { const s2 = await api('sites/' + site.id); if (s2.installed) { clearInterval(addM?.timer); tick(); } } catch { /* keep waiting */ } }, 3000);
+    body.querySelector('.code .btn').focus();
+  };
+  stepOne();
 }
 async function loadSites() { S.sites = (await api('sites')).sites; }
 
@@ -204,28 +274,24 @@ function siteCard(s) {
     h('div', { class: 'nums' }, h('div', { class: 'k' }, h('div', {}, h('div', { class: 'v' }, s.new_count, s.new_count ? h('span', { class: 'badge' }, 'new') : null), h('div', { class: 'l' }, 'NEW')), h('div', {}, avg(s), h('div', { class: 'l' }, 'AVG RATING'))), bars(s.series)),
     s.total ? h('div', { class: 'last' }, face(s.latest_rating, true), h('span', { class: 't' }, s.latest_message || 'No message'), h('time', {}, rtf(s.latest_at))) : h('div', { class: 'last none' }, 'Nothing yet. Messages will show up here.'));
 }
-async function overview(adding) {
+async function overview() {
   await loadSites();
+  S.view = 'home';
   const sites = S.sites;
-  const done = () => { history.replaceState(null, '', '#/'); overview(); };
-  const form = addForm(sites.length ? done : null);
-  const newest = sites[sites.length - 1];
-  const needs = newest && !(newest.installed && newest.total > 0);
+  const add = (id) => (e) => { S.addFrom = id; e?.preventDefault?.(); openAdd(); };
   shell(h('div', {},
     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, sites.length ? 'Your sites. ' : 'Welcome. ', h('span', { class: 'rest' }, sites.length ? 'Open one to read feedback or change its widget.' : 'Add your first site to get the embed line.'))),
-      sites.length ? h('button', { class: 'btn primary', type: 'button', id: 'add-btn', onclick: () => { form.classList.remove('hidden'); form.scrollIntoView({ behavior: 'smooth', block: 'center' }); document.getElementById('sname').focus(); } }, ic('plus'), 'Add site') : null),
+      sites.length ? h('button', { class: 'btn primary', type: 'button', id: 'add-btn', onclick: add('add-btn') }, ic('plus'), 'Add site') : null),
     h('div', { style: { display: 'grid', gap: '16px' } },
-      !sites.length ? illus('no-sites', 220) : null,
-      (adding || !sites.length) ? form : (form.classList.add('hidden'), form),
-      needs ? checklist(newest) : null,
-      sites.length ? h('div', { class: 'sgrid' }, sites.map(siteCard), h('button', { class: 'addcard', type: 'button', onclick: () => { form.classList.remove('hidden'); document.getElementById('sname').focus(); } }, ic('plus'), 'Add another site')) : null)), 'home');
+      !sites.length ? h('div', { class: 'empty', id: 'empty-sites' }, illus('no-sites', 220), h('button', { class: 'btn primary', type: 'button', id: 'add-btn', onclick: add('add-btn') }, ic('plus'), 'Add your first site')) : null,
+      sites.length ? h('div', { class: 'sgrid' }, sites.map(siteCard), h('button', { class: 'addcard', type: 'button', id: 'add-card', onclick: add('add-card') }, ic('plus'), 'Add another site')) : null)), 'home');
 }
 
 // ---------- site shell
 const TABS = [['', 'Inbox'], ['widget', 'Widget'], ['integrations', 'Integrations'], ['settings', 'Settings']];
 async function siteView(id, tab) {
   const [site] = await Promise.all([api('sites/' + id), S.sites.length ? null : loadSites()]);
-  S.site = site;
+  S.site = site; S.view = 'site';
   const u = site.usage, dom = domainOf(site);
   const body = h('div');
   shell(h('div', {},
@@ -398,6 +464,7 @@ const replyHref = (it, site) => `mailto:${encodeURIComponent(it.email).replace(/
 function lum(hex) { const n = parseInt(hex.slice(1), 16), a = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * a[0] + .7152 * a[1] + .0722 * a[2]; }
 const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
 
+const HOST_CSS = ':root { --feedback-offset: 56px; }      /* lift the button and panel above your own bar */\n:root { --feedback-launcher: hidden; }  /* hide the button while your own sheet is open */';
 function widgetTab(body, site) {
   const saved = { ...DEFAULT_THEME, ...site.theme };
   const theme = { ...saved };
@@ -458,7 +525,10 @@ function widgetTab(body, site) {
         h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f' }, 'Position'), h('div', { class: 'corners', role: 'group', 'aria-label': 'Button position' }, corner('top-left'), corner('top-right'), corner('bottom-left'), corner('bottom-right')))),
       h('div', { class: 'sec' }, h('h3', {}, 'Panel'),
         h('div', { class: 'field' }, h('label', { class: 'f', for: 'c-title' }, 'Title'), h('input', { type: 'text', id: 'c-title', maxlength: 60, value: theme.title, oninput: (e) => set('title', e.target.value) })),
-        h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f', for: 'c-radius' }, 'Corner radius ', rv), h('div', { class: 'rad' }, box, h('input', { type: 'range', id: 'c-radius', min: 0, max: 28, value: theme.radius, oninput: (e) => { set('radius', +e.target.value); rv.textContent = theme.radius + ' px'; box.style.borderRadius = theme.radius + 'px'; } })))));
+        h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f', for: 'c-radius' }, 'Corner radius ', rv), h('div', { class: 'rad' }, box, h('input', { type: 'range', id: 'c-radius', min: 0, max: 28, value: theme.radius, oninput: (e) => { set('radius', +e.target.value); rv.textContent = theme.radius + ' px'; box.style.borderRadius = theme.radius + 'px'; } })))),
+      h('div', { class: 'sec', id: 'host-note' }, h('h3', {}, 'Sits on top of your own buttons?'),
+        h('p', { class: 'muted small', style: { margin: '0 0 12px' } }, 'Two optional CSS properties on your own page. Lift the button above a bottom bar, or hide it while your own sheet is open. On phones it already hides itself while the panel is open.'),
+        codeBlock(HOST_CSS)));
     checkContrast();
   }
   rebuild();
@@ -551,7 +621,7 @@ async function route() {
   try {
     const m = /^#\/site\/([0-9a-f-]{36})(?:\/(widget|integrations|settings))?$/.exec(hash);
     if (m) await siteView(m[1], m[2] || '');
-    else if (hash === '#/new') await overview(true);
+    else if (hash === '#/new') { await overview(); openAdd(); }
     else await overview();
   } catch (x) {
     if (x.message === 'signed out') return;

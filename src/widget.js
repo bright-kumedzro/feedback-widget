@@ -30,12 +30,14 @@
     '.w.d{' + DARK + '}@media(prefers-color-scheme:dark){.w.a{' + DARK + '}}' +
     'button,input,textarea{font:inherit;color:inherit}' +
     ':focus-visible{outline:2px solid var(--c);outline-offset:2px}' +
-    '.l{position:fixed;z-index:2147483000;display:flex;align-items:center;gap:8px;height:48px;padding:0 18px;border:0;border-radius:calc(var(--r)*3);background:var(--c);color:var(--t);font-weight:600;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.22),0 1px 3px rgba(0,0,0,.18)}' +
+    '.l{position:fixed;z-index:2147483000;display:flex;align-items:center;gap:8px;height:48px;padding:0 18px;border:0;border-radius:calc(var(--r)*3);background:var(--c);color:var(--t);font-weight:600;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.22),0 1px 3px rgba(0,0,0,.18);visibility:var(--feedback-launcher,visible)}' +
     '.l:empty{display:none}.i{display:flex}' +
     '.p{position:fixed;z-index:2147483001;width:340px;max-width:calc(100vw - 24px);max-height:calc(100vh - 100px);overflow:auto;background:var(--bg);border:1px solid var(--bd);border-radius:var(--r);box-shadow:0 12px 40px rgba(0,0,0,.28);padding:16px}' +
     '.p[hidden],[hidden]{display:none!important}' +
-    '.br .l{bottom:16px;right:16px}.bl .l{bottom:16px;left:16px}.tr .l{top:16px;right:16px}.tl .l{top:16px;left:16px}' +
-    '.br .p{bottom:76px;right:16px;transform-origin:100% 100%}.bl .p{bottom:76px;left:16px;transform-origin:0 100%}.tr .p{top:76px;right:16px;transform-origin:100% 0}.tl .p{top:76px;left:16px;transform-origin:0 0}' +
+    // host pages can lift the button above their own bottom bars (--feedback-offset: 56px) or hide it while their own
+    // sheet is open (--feedback-launcher: hidden): custom properties on the host's :root inherit into this shadow root
+    '.br .l{bottom:calc(16px + var(--feedback-offset,0px));right:16px}.bl .l{bottom:calc(16px + var(--feedback-offset,0px));left:16px}.tr .l{top:16px;right:16px}.tl .l{top:16px;left:16px}' +
+    '.br .p{bottom:calc(76px + var(--feedback-offset,0px));right:16px;transform-origin:100% 100%}.bl .p{bottom:calc(76px + var(--feedback-offset,0px));left:16px;transform-origin:0 100%}.tr .p{top:76px;right:16px;transform-origin:100% 0}.tl .p{top:76px;left:16px;transform-origin:0 0}' +
     '.hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}' +
     '.ti{font-size:16px;font-weight:700}' +
     '.x{width:32px;height:32px;border:0;border-radius:50%;background:transparent;font-size:22px;line-height:1;color:var(--mu);cursor:pointer}.x:hover{background:var(--in)}' +

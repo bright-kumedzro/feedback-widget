@@ -44,9 +44,9 @@ try {
   await page.goto(link, { waitUntil: 'networkidle0' });
   await page.click('#go');
   await page.waitForFunction(() => location.pathname === '/app');
-  await page.waitForSelector('#addform');
+  await page.waitForSelector('#empty-sites');
   await shot(page, '04-overview-empty-d', true);
-  await page.setViewport(MOB); await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('#addform'); await shot(page, '04-overview-empty-m', true);
+  await page.setViewport(MOB); await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('#empty-sites'); await shot(page, '04-overview-empty-m', true);
   await page.setViewport(DESK);
 
   // seed

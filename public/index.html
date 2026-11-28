@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Feedback by Bright Kumedzro</title>
   <meta name="description" content="One line adds a small feedback button to your site. Every message lands in an inbox with the page and device attached, and in Slack, Discord or email. Under 5 KB, built for slow connections.">
-  <meta name="theme-color" content="#0c0c0c">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" data-for="light">
+  <meta name="theme-color" content="#0c0c0c" media="(prefers-color-scheme: dark)" data-for="dark">
+  <script src="/theme.js"></script>
   <link rel="canonical" href="https://feedback.brightkumedzro.com/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,7 +21,7 @@
       <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0c0c0c" stroke="#2e2e2e"/><rect x="5.5" y="6.5" width="21" height="15" rx="5.5" fill="#f1f1ef"/><path fill="#33adff" d="M9 20h6.5L10.4 26.2a.9.9 0 0 1-1.6-.5z"/><circle cx="11.5" cy="14" r="1.7" fill="#0c0c0c"/><circle cx="16" cy="14" r="1.7" fill="#0c0c0c"/><circle cx="20.5" cy="14" r="1.7" fill="#0c0c0c"/></svg>
       <span><b>Feedback</b><small>by Bright Kumedzro</small></span>
     </a>
-    <nav aria-label="Page"><a href="#how">How it works</a><a href="#features">Features</a><a href="#inuse">In use</a><a class="btn sm" href="/app">Sign in</a></nav>
+    <nav aria-label="Page"><a href="#how">How it works</a><a href="#features">Features</a><a href="#inuse">In use</a><a class="btn sm" href="/app">Sign in</a><button class="iconbtn theme-toggle" type="button" data-theme-toggle aria-label="Switch to light mode"><svg class="ic i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="ic i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
   </div></header>
 
   <main>
@@ -52,7 +54,7 @@
         </div>
         <div class="side">
           <div class="dcard inb"><div class="hd"><b>Inbox · Kofi's Kente Shop</b><span>1 new</span></div>
-            <div class="mrow"><span class="face" style="--c:#33adff">😍</span><div><p>Love the kente stole. Checkout was slow on MTN data though.</p><small>/shop/kente-stole · Android · Chrome · just now</small></div></div></div>
+            <div class="mrow"><span class="face" style="--c:var(--r5)">😍</span><div><p>Love the kente stole. Checkout was slow on MTN data though.</p><small>/shop/kente-stole · Android · Chrome · just now</small></div></div></div>
           <div class="dcard nt"><div class="app"><svg viewBox="0 0 24 24"><path d="M5.04 15.16a2.53 2.53 0 0 1-2.52 2.53A2.53 2.53 0 0 1 0 15.16a2.53 2.53 0 0 1 2.52-2.52h2.52zm1.27 0a2.53 2.53 0 0 1 2.52-2.52 2.53 2.53 0 0 1 2.53 2.52v6.32A2.53 2.53 0 0 1 8.83 24a2.53 2.53 0 0 1-2.52-2.52zM8.83 5.04a2.53 2.53 0 0 1-2.52-2.52A2.53 2.53 0 0 1 8.83 0a2.53 2.53 0 0 1 2.53 2.52v2.52zm0 1.27a2.53 2.53 0 0 1 2.53 2.52 2.53 2.53 0 0 1-2.53 2.53H2.52A2.53 2.53 0 0 1 0 8.83a2.53 2.53 0 0 1 2.52-2.52zM18.96 8.83a2.53 2.53 0 0 1 2.52-2.52A2.53 2.53 0 0 1 24 8.83a2.53 2.53 0 0 1-2.52 2.53h-2.52zm-1.27 0a2.53 2.53 0 0 1-2.52 2.53 2.53 2.53 0 0 1-2.53-2.53V2.52A2.53 2.53 0 0 1 15.17 0a2.53 2.53 0 0 1 2.52 2.52zM15.17 18.96a2.53 2.53 0 0 1 2.52 2.52A2.53 2.53 0 0 1 15.17 24a2.53 2.53 0 0 1-2.53-2.52v-2.52zm0-1.27a2.53 2.53 0 0 1-2.53-2.52 2.53 2.53 0 0 1 2.53-2.53h6.31A2.53 2.53 0 0 1 24 15.17a2.53 2.53 0 0 1-2.52 2.52z"/></svg>#feedback <span class="muted" style="font-weight:500">now</span></div>
             <p><b>😍 Love it</b> · Kofi's Kente Shop<br>Love the kente stole. Checkout was slow on MTN data though.</p></div>
           <div class="dcard ml"><div class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg>Email · New feedback on Kofi's Kente Shop</div>
@@ -75,9 +77,9 @@
             <div class="spec"><span style="font-family:Georgia,serif">Aa</span><span style="font-weight:800">Aa</span><span style="font-family:ui-monospace,monospace;font-size:28px">Aa</span><small>any Google Font</small></div></div></article>
         <article class="step"><span class="num">03</span><h3>Read and reply</h3><p>Messages arrive newest first with the page and device. Hit reply when they left an email, mark done, and move on.</p>
           <div class="ill"><div class="mini">
-            <div class="r hot"><span class="face" style="--c:#33adff">😍</span><span>Love the colours, but checkout is slow</span><div class="acts"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v3"/></svg></div></div>
-            <div class="r"><span class="face" style="--c:#fbbf24">🙁</span><span>The size guide is hard to find</span><em>2h</em></div>
-            <div class="r"><span class="face" style="--c:#4ade80">🙂</span><span>Easy to order, thanks</span><em>Yesterday</em></div></div></div></article>
+            <div class="r hot"><span class="face" style="--c:var(--r5)">😍</span><span>Love the colours, but checkout is slow</span><div class="acts"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v3"/></svg></div></div>
+            <div class="r"><span class="face" style="--c:var(--r2)">🙁</span><span>The size guide is hard to find</span><em>2h</em></div>
+            <div class="r"><span class="face" style="--c:var(--r4)">🙂</span><span>Easy to order, thanks</span><em>Yesterday</em></div></div></div></article>
       </div>
     </div></section>
 
@@ -130,7 +132,7 @@
   <footer class="site-foot">
     <a class="me" href="https://www.brightkumedzro.com"><img src="/email-mark.png" alt="" width="34" height="34"><span><b>Bright Kumedzro</b><span>Product designer &amp; manager</span></span></a>
     <nav aria-label="Bright Kumedzro's site"><a href="https://www.brightkumedzro.com">Work</a><a href="https://www.brightkumedzro.com/about">About</a><a href="https://www.brightkumedzro.com/playground">Playground</a><a class="talk" href="https://www.brightkumedzro.com/contact"><i></i>Let's talk</a></nav>
-    <p class="where">Accra, Ghana · 2026 · <a href="https://storyset.com" target="_blank" rel="noopener" style="color:var(--faint);text-decoration:none">Illustrations by Storyset</a></p>
+    <p class="where">Accra, Ghana · 2026 · <a href="https://storyset.com" target="_blank" rel="noopener" style="color:var(--mute);text-decoration:none">Illustrations by Storyset</a></p>
   </footer>
 
   <script src="/app/landing.js"></script>

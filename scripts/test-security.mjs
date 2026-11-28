@@ -365,6 +365,6 @@ ok(!/[a-z-]+=\((?!\))/.test(pp), '...and every feature in it is switched off');
 console.log('\n-- dashboard 429 state, 404 page');
 ok(/status: r\.status/.test(appSrc) && /x\.status === 429 \? 'too-many'/.test(appSrc) && /illus\('too-many'/.test(appSrc) && (appSrc.match(/stateArt\(x\)/g) || []).length === 3, 'api() exposes the HTTP status; every error state picks the too-many art for a 429 (offline and generic keep theirs)');
 const nfHtml = readFileSync(new URL('../public/404.html', import.meta.url), 'utf8');
-ok(!/<script/i.test(nfHtml) && !/\son\w+=/i.test(nfHtml) && /not-found\.svg/.test(nfHtml) && /alt=""/.test(nfHtml) && /This page wandered off/.test(nfHtml) && /href="\/app"/.test(nfHtml) && /storyset\.com/.test(nfHtml) && /brightkumedzro\.com/.test(nfHtml), '404.html has no inline script or handlers (CSP) and carries the art, heading, buttons and both attribution links');
+ok(!/<script(?![^>]*\ssrc="\/theme\.js"><\/script>)/i.test(nfHtml) && !/\son\w+=/i.test(nfHtml) && /not-found\.svg/.test(nfHtml) && /alt=""/.test(nfHtml) && /This page wandered off/.test(nfHtml) && /href="\/app"/.test(nfHtml) && /storyset\.com/.test(nfHtml) && /brightkumedzro\.com/.test(nfHtml), '404.html has no inline script or handlers (CSP) and carries the art, heading, buttons and both attribution links');
 
 console.log('\n' + (bad ? `${bad} FAILED of ${total}` : `all passed (${total})`));

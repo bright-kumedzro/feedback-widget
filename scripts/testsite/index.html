@@ -21,7 +21,7 @@
   </main>
   <script>
     var p = new URLSearchParams(location.search), s = document.createElement('script');
-    s.src = 'http://localhost:3100/w.js'; s.async = true; s.setAttribute('data-site', p.get('key') || 'demo');
+    s.src = 'http://localhost:' + (Number(location.port) - 100) + '/w.js';   /* the app runs 100 ports below this site (3100/3200, or E2E_PORT) */ s.async = true; s.setAttribute('data-site', p.get('key') || 'demo');
     if (p.get('clobber')) { var im = document.createElement('img'); im.name = 'currentScript'; im.setAttribute('data-site', 'clobbered'); document.body.appendChild(im); }   // DOM clobbering test: shadows document.currentScript
     if (p.get('color')) s.setAttribute('data-color', p.get('color'));
     if (p.get('dark')) { document.body.style.background = '#14120f'; document.body.style.color = '#ece6da'; document.querySelectorAll('.card').forEach(function (c) { c.style.background = '#1d1a16'; c.style.borderColor = '#2d2923'; }); }
