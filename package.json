@@ -6,11 +6,12 @@
   "scripts": {
     "build:widget": "node scripts/build.mjs",
     "dev": "node scripts/dev.mjs",
-    "test": "node scripts/test.mjs && node scripts/test-manage.mjs",
+    "test": "node scripts/test.mjs && node scripts/test-manage.mjs && node scripts/test-security.mjs",
     "e2e": "node scripts/e2e.mjs"
   },
   "dependencies": {
-    "@neondatabase/serverless": "1.2.1"
+    "@neondatabase/serverless": "1.2.1",
+    "@vercel/functions": "3.11.3"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",

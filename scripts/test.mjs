@@ -2,6 +2,7 @@
 process.env.APP_URL = 'https://feedback.test';
 process.env.SESSION_SECRET = 'test-secret-test-secret-1234';
 delete process.env.ALLOWED_OWNERS;
+process.env.SIGNUP = 'open';
 
 const { memSql } = await import('./lib/pg.mjs');
 const { __setSql, db } = await import('../lib/db.js');
@@ -38,7 +39,7 @@ function call(handler, { method = 'GET', url, headers = {}, body, query = {} }) 
   });
 }
 const J = { 'content-type': 'application/json', origin: 'https://feedback.test' };
-const cookieOf = (r) => /fb_session=([^;]+)/.exec(r.headers['set-cookie'] || '')?.[1];
+const cookieOf = (r) => /__Host-fb_session=([^;]+)/.exec(r.headers['set-cookie'] || '')?.[1];
 
 async function signIn(email, ip = '10.0.0.1') {
   const before = mails.length;
@@ -49,7 +50,7 @@ async function signIn(email, ip = '10.0.0.1') {
   return { r, token, v, cookie: cookieOf(v) };
 }
 const api = (cookie, path, { method = 'GET', body, headers = {} } = {}) =>
-  call(owner, { method, url: '/api/owner/' + path, headers: { cookie: 'fb_session=' + cookie, ...(method !== 'GET' ? J : {}), ...headers }, body });
+  call(owner, { method, url: '/api/owner/' + path, headers: { cookie: '__Host-fb_session=' + cookie, ...(method !== 'GET' ? J : {}), ...headers }, body });
 
 console.log('\n-- auth');
 const A = await signIn('Alice@Example.com');
@@ -83,7 +84,7 @@ ok((await api('x'.repeat(43), 'me')).code === 401, 'unknown cookie: 401');
 ok((await call(auth, { method: 'POST', url: '/api/auth/request', query: { action: 'request' }, headers: { 'content-type': 'application/json', origin: 'https://evil.test' }, body: { email: 'a@b.co' } })).code === 403, 'cross-origin sign-in request refused (CSRF)');
 ok((await call(auth, { method: 'POST', url: '/api/auth/request', query: { action: 'request' }, headers: { 'content-type': 'text/plain', origin: 'https://feedback.test' }, body: '{"email":"a@b.co"}' })).code === 403, 'non-JSON content type refused');
 ok((await call(auth, { method: 'POST', url: '/api/auth/request', query: { action: 'request' }, headers: J, body: { email: 'nope' } })).code === 400, 'invalid email: 400');
-const lo = await call(auth, { method: 'POST', url: '/api/auth/logout', query: { action: 'logout' }, headers: { ...J, cookie: 'fb_session=' + A.cookie } });
+const lo = await call(auth, { method: 'POST', url: '/api/auth/logout', query: { action: 'logout' }, headers: { ...J, cookie: '__Host-fb_session=' + A.cookie } });
 ok(lo.code === 200 && /Max-Age=0/.test(lo.headers['set-cookie']), 'logout clears the cookie');
 ok((await api(A.cookie, 'me')).code === 401, '…and ends the session server-side');
 
@@ -104,6 +105,7 @@ ok(blocked.code === 200 && blocked.json.ok && mails.length === nm, 'not on the l
 const allowedSignIn = await signIn('bright@example.com', '10.1.1.2');
 ok(allowedSignIn.cookie, 'on the list: signs in');
 delete process.env.ALLOWED_OWNERS;
+process.env.SIGNUP = 'open';
 const carol = await signIn('carol@example.com', '10.1.1.3');
 ok((await api(carol.cookie, 'me')).code === 200, '(setup) carol signs in while the list is unset');
 process.env.ALLOWED_OWNERS = 'bright@example.com';
@@ -111,6 +113,7 @@ ok((await api(carol.cookie, 'me')).code === 401, 'not on the list: existing sess
 const carolAgain = await signIn('carol@example.com', '10.1.1.4');
 ok(!carolAgain.cookie && carolAgain.r.code === 200, '...and she gets no email, with the same 200 answer');
 delete process.env.ALLOWED_OWNERS;
+process.env.SIGNUP = 'open';
 
 console.log('\n-- ownership isolation');
 const a = await signIn('alice2@example.com', '10.2.0.1'), b = await signIn('bob@example.com', '10.2.0.2');
@@ -135,7 +138,7 @@ ok(still.name === 'Bob blog' && still.status === 'new', 'B\'s data is untouched'
 ok((await api(b.cookie, `sites/${siteB.id}/feedback`)).json.items.length === 1, 'B can read their own');
 ok((await api(a.cookie, 'sites/not-a-uuid')).code === 404, 'malformed id: 404');
 ok((await api(a.cookie, 'sites/' + siteA.id, { method: 'PATCH', headers: { origin: 'https://evil.test' }, body: { name: 'x' } })).code === 403, 'cross-origin PATCH refused');
-ok((await call(owner, { method: 'DELETE', url: '/api/owner/sites/' + siteA.id, headers: { cookie: 'fb_session=' + a.cookie, 'content-type': 'application/json' } })).code === 403, 'mutation without Origin refused');
+ok((await call(owner, { method: 'DELETE', url: '/api/owner/sites/' + siteA.id, headers: { cookie: '__Host-fb_session=' + a.cookie, 'content-type': 'application/json' } })).code === 403, 'mutation without Origin refused');
 const patched = (await api(a.cookie, 'sites/' + siteA.id, { method: 'PATCH', body: { theme: { color: '#abc', radius: 8, position: 'top-left' }, alert_email: false, extra: 'ignored' } })).json;
 ok(patched.theme.color === '#aabbcc' && patched.theme.radius === 8 && patched.alert_email === false && !('extra' in patched), 'owner can customise theme, alerts');
 ok((await api(a.cookie, 'sites/' + siteA.id, { method: 'PATCH', body: { theme: { color: 'red' } } })).code === 400, 'invalid theme colour rejected');

@@ -11,7 +11,7 @@
    Every route needs a valid session, and every query is scoped to sites the signed-in owner is a member of. */
 import { randomBytes } from 'node:crypto';
 import { db } from '../lib/db.js';
-import { json, readBody, sameOriginJson, clean } from '../lib/http.js';
+import { json, readBody, sameOriginJson, clean, hit } from '../lib/http.js';
 import { getOwner } from '../lib/auth.js';
 import { normDomains, sanitizeTheme, planOf, monthKey } from '../lib/site.js';
 import { toCsv } from '../lib/csv.js';
@@ -67,6 +67,16 @@ export default async function handler(req, res) {
       if (b === 'test' && m === 'POST') return await testIntegration(q, owner, id, res);
       if (b === 'secret' && m === 'POST') return await regenSecret(q, owner, id, res);
     }
+    if (a === 'feedback' && id === 'bulk' && !b && m === 'POST') {   // {ids:[...], action:'done'|'new'|'delete'}, only rows on the owner's sites
+      if ((await hit(q, 'bk:' + owner.id, 60)) > 60) return json(res, 429, { error: 'Slow down: too many bulk actions in a minute.' });
+      const body = readBody(req, 6000);
+      const ids = Array.isArray(body?.ids) ? body.ids.filter((x) => typeof x === 'string' && UUID.test(x)).slice(0, 100) : [];
+      if (!ids.length || !['done', 'new', 'delete'].includes(body.action)) return json(res, 400, { error: 'bad request' });
+      const r = body.action === 'delete'
+        ? await q`DELETE FROM feedback WHERE id = ANY(${ids}::uuid[]) AND site_id IN (SELECT site_id FROM site_members WHERE owner_id = ${owner.id}) RETURNING id`
+        : await q`UPDATE feedback SET status = ${body.action} WHERE id = ANY(${ids}::uuid[]) AND site_id IN (SELECT site_id FROM site_members WHERE owner_id = ${owner.id}) RETURNING id`;
+      return json(res, 200, { count: r.length });
+    }
     if (a === 'feedback' && id && !b && UUID.test(id)) {
       if (m === 'PATCH') {
         const status = readBody(req, 200)?.status;
@@ -90,14 +100,23 @@ export default async function handler(req, res) {
 const monthStart = () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString(); };
 
 async function listSites(q, ownerId) {
-  return q`SELECT s.id, s.name, s.public_key, s.domains, s.plan, s.active, s.created_at,
+  const sites = await q`SELECT s.id, s.name, s.public_key, s.domains, s.plan, s.active, s.created_at, (s.last_config_at IS NOT NULL) AS seen,
       (SELECT count(*)::int FROM feedback f WHERE f.site_id = s.id AND f.status = 'new') AS new_count,
-      (SELECT count(*)::int FROM feedback f WHERE f.site_id = s.id) AS total
+      (SELECT count(*)::int FROM feedback f WHERE f.site_id = s.id) AS total,
+      (SELECT round(avg(f.rating)::numeric, 1)::float FROM feedback f WHERE f.site_id = s.id AND f.rating IS NOT NULL) AS avg_rating,
+      (SELECT f.message FROM feedback f WHERE f.site_id = s.id ORDER BY f.created_at DESC LIMIT 1) AS latest_message,
+      (SELECT f.rating FROM feedback f WHERE f.site_id = s.id ORDER BY f.created_at DESC LIMIT 1) AS latest_rating,
+      (SELECT f.created_at FROM feedback f WHERE f.site_id = s.id ORDER BY f.created_at DESC LIMIT 1) AS latest_at
     FROM sites s JOIN site_members m ON m.site_id = s.id WHERE m.owner_id = ${ownerId} ORDER BY s.created_at`;
+  // 30-day series per site, oldest first, today last (UTC days)
+  const days = [...Array(30)].map((_, i) => new Date(Date.now() - (29 - i) * 864e5).toISOString().slice(0, 10));
+  const rows = await q`SELECT f.site_id, to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS d, count(*)::int AS n FROM feedback f
+    WHERE f.created_at >= ${days[0] + 'T00:00:00Z'}::timestamptz AND f.site_id IN (SELECT site_id FROM site_members WHERE owner_id = ${ownerId}) GROUP BY 1, 2`;
+  return sites.map((s) => ({ ...s, series: days.map((d) => rows.find((r) => r.site_id === s.id && r.d === d)?.n || 0), installed: s.seen || s.total > 0 }));
 }
 
 async function mySite(q, ownerId, id) {
-  const [s] = await q`SELECT s.id, s.name, s.public_key, s.domains, s.theme, s.plan, s.alert_email, s.active, s.created_at
+  const [s] = await q`SELECT s.id, s.name, s.public_key, s.domains, s.theme, s.plan, s.alert_email, s.active, s.created_at, (s.last_config_at IS NOT NULL) AS seen
     FROM sites s JOIN site_members m ON m.site_id = s.id WHERE s.id = ${id} AND m.owner_id = ${ownerId}`;
   return s || null;
 }
@@ -122,8 +141,10 @@ async function getSite(q, owner, id, res) {
   if (!s) return json(res, 404, { error: 'not found' });
   const [u] = await q`SELECT count(*)::int AS month FROM feedback WHERE site_id = ${id} AND created_at >= ${monthStart()}`;
   const [missed] = await q`SELECT COALESCE(sum(n), 0)::int AS n FROM rate WHERE key = ${'cap:' + id + ':' + monthKey()}`;
-  const [c] = await q`SELECT count(*) FILTER (WHERE status = 'new')::int AS new_count, count(*)::int AS total FROM feedback WHERE site_id = ${id}`;
-  return json(res, 200, { ...s, ...c, usage: { month: u.month, cap: planOf(s.plan).month, missed: missed.n } });
+  const [c] = await q`SELECT count(*) FILTER (WHERE status = 'new')::int AS new_count, count(*)::int AS total,
+      round(avg(rating)::numeric, 1)::float AS avg_rating, max(created_at) AS last_at FROM feedback WHERE site_id = ${id}`;
+  const { seen, ...site } = s;
+  return json(res, 200, { ...site, ...c, installed: seen || c.total > 0, usage: { month: u.month, cap: planOf(s.plan).month, missed: missed.n } });
 }
 
 async function patchSite(q, owner, id, req, res) {
@@ -161,15 +182,18 @@ function filters(req) {
   const rating = /^[1-5]$/.test(r || '') ? Number(r) : null;
   const before = u.get('before') && !isNaN(Date.parse(u.get('before'))) ? new Date(u.get('before')).toISOString() : null;
   const limit = Math.min(50, Math.max(1, parseInt(u.get('limit'), 10) || 30));
-  return { status, rating, before, limit };
+  const term = (u.get('q') || '').trim().slice(0, 80);
+  const search = term ? '%' + term.replace(/[\\%_]/g, (c) => '\\' + c) + '%' : null;   // LIKE wildcards in the term are escaped
+  return { status, rating, before, limit, search };
 }
 
 async function listFeedback(q, owner, id, req, res) {
   if (!(await mySite(q, owner.id, id))) return json(res, 404, { error: 'not found' });
-  const { status, rating, before, limit } = filters(req);
+  const { status, rating, before, limit, search } = filters(req);
   const items = await q`SELECT id, rating, message, email, page_url, browser, os, device, viewport, lang, status, created_at FROM feedback
     WHERE site_id = ${id} AND (${status}::text IS NULL OR status = ${status}) AND (${rating}::int IS NULL OR rating = ${rating})
       AND (${before}::timestamptz IS NULL OR created_at < ${before}::timestamptz)
+      AND (${search}::text IS NULL OR message ILIKE ${search} OR email ILIKE ${search} OR page_url ILIKE ${search})
     ORDER BY created_at DESC LIMIT ${limit}`;
   const next = items.length === limit ? new Date(items[items.length - 1].created_at).toISOString() : null;
   return json(res, 200, { items, next });
@@ -178,9 +202,10 @@ async function listFeedback(q, owner, id, req, res) {
 async function exportCsv(q, owner, id, req, res) {
   const s = await mySite(q, owner.id, id);
   if (!s) return json(res, 404, { error: 'not found' });
-  const { status, rating } = filters(req);
+  const { status, rating, search } = filters(req);
   const rows = await q`SELECT id, rating, message, email, page_url, browser, os, device, viewport, lang, status, created_at FROM feedback
     WHERE site_id = ${id} AND (${status}::text IS NULL OR status = ${status}) AND (${rating}::int IS NULL OR rating = ${rating})
+      AND (${search}::text IS NULL OR message ILIKE ${search} OR email ILIKE ${search} OR page_url ILIKE ${search})
     ORDER BY created_at DESC LIMIT 10000`;
   const file = 'feedback-' + (s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site') + '.csv';
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -233,6 +258,7 @@ async function patchIntegration(q, owner, id, req, res) {
 async function testIntegration(q, owner, id, res) {
   const i = await myIntegration(q, owner, id);
   if (!i) return json(res, 404, { error: 'not found' });
+  if ((await hit(q, 'ts:' + owner.id, 60)) > 5) return json(res, 429, { error: 'Slow down: 5 test sends a minute.' });   // each one is an outbound request from our servers
   const out = await deliverOne(i, { id: i.site_id, name: i.site_name }, SAMPLE(), { event: 'feedback.test', retryDelayMs: 200 });
   await q`UPDATE integrations SET last_status = ${out.ok ? 'ok' : 'failed'}, last_at = now(), last_error = ${out.ok ? null : out.error} WHERE id = ${id}`;
   return json(res, 200, out);

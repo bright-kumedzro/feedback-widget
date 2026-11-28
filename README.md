@@ -24,6 +24,7 @@ One line on your site, a small floating button, an inbox. Phase 1: dogfooded on 
 | `FROM_EMAIL` | optional, default `Feedback <feedback@brightkumedzro.com>` |
 | `APP_URL` | optional, default `https://feedback.brightkumedzro.com`; used in emailed links |
 | `ALLOWED_OWNERS` | comma-separated emails; while set, only they can sign in (phase 1) |
+| `SIGNUP` | set to exactly `open` to let anyone sign in. With `ALLOWED_OWNERS` empty and `SIGNUP` not `open`, nobody can sign in (fails closed) |
 
 ## Plans and limits
 `sites.plan` is `free` or `pro`, changed by hand in the database for now (`UPDATE sites SET plan = 'pro' WHERE ...`).
@@ -40,7 +41,21 @@ Settings tab: edit name and domains, pause/resume (a paused site's config answer
 submits are refused; config is cached 60 s), delete by typing the site name (feedback and integrations cascade).
 Integrations tab: generic signed webhooks, Slack, Discord. All outbound calls go through `lib/ssrf.js` (https, port 443,
 no IP literals or internal names, every DNS answer must be public, connection pinned to the vetted address, no redirects).
-`FEEDBACK_ALLOW_LOCAL=1` (tests and e2e only; never set it in Vercel) allows localhost capture servers.
+`FEEDBACK_ALLOW_LOCAL=1` (tests and e2e only) allows localhost capture servers; it is ignored when `VERCEL` is set or `NODE_ENV=production`.
 `integrationsAllowed(plan)` in `lib/deliver.js` is the one-line switch to make integrations Pro later.
 Emails are built in `lib/emails.js` (preview them with `node scripts/emails-preview.mjs`). `FROM_NOREPLY` overrides the sign-in sender.
-`npm test` runs `scripts/test.mjs` and `scripts/test-manage.mjs`.
+`npm test` runs `scripts/test.mjs`, `scripts/test-manage.mjs` and `scripts/test-security.mjs` (hostile tests for the abuse caps, outbound deadlines, sign-in hardening, SSRF ranges, redaction, escaping and headers).
+
+## Abuse limits and hardening
+- Rate-limit keys bucket IPv6 by /64 (`ipBucket` in `lib/http.js`); IPv4 stays per address.
+- Per site and hour: 10 alert emails, 30 integration deliveries; overall 300 alert emails an hour and 200 sign-in emails an hour.
+  Past a cap the feedback is still stored; only the push is skipped.
+- Post-response work (alerts, integrations, the sign-in mail) runs through `waitUntil` from `@vercel/functions` on Vercel and is awaited elsewhere.
+- Outbound requests have a hard overall deadline and a 2 KB response cap. "Send test" is limited to 5 a minute per owner.
+- Session cookie is `__Host-fb_session`. The sign-in page shows the masked address before the button is pressed.
+- Webhooks send `X-Feedback-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`; receivers should reject timestamps older than 5 minutes (sample in the Integrations tab).
+- Stored page URLs have secret-looking path segments replaced with `:redacted`.
+- Before public sign-up opens: add BotID or Cloudflare Turnstile to the submit endpoint.
+
+## Roadmap
+- TODO: account deletion and a per-site feedback retention setting (feedback is kept until the owner deletes it).

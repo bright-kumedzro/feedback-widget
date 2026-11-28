@@ -1,379 +1,562 @@
-// The dashboard. Plain JS, no framework. Feedback is untrusted input: everything from the server goes through
-// textContent / setAttribute via h(), never innerHTML.
-const root = document.getElementById('root');
-const FACES = ['', '😠', '🙁', '😐', '🙂', '😍'];
-const NAMES = ['', 'Very bad', 'Bad', 'Okay', 'Good', 'Great'];
-const DEFAULT_THEME = { color: '#33adff', font: '', position: 'bottom-right', label: 'Feedback', icon: 'chat', radius: 14, mode: 'auto', title: 'Send feedback' };
-const FONTS = ['Inter', 'Plus Jakarta Sans', 'DM Sans', 'Poppins', 'Nunito', 'Lora', 'Space Grotesk', 'Work Sans'];
+// The dashboard. Plain JS, no framework. Feedback is untrusted input: everything from the server goes through textContent
+// or setAttribute via h(), never innerHTML. The only innerHTML is the static icon markup below.
+import { SCALE } from './scale.js';
 
+const $app = document.getElementById('app');
+const DEFAULT_THEME = { color: '#33adff', font: '', position: 'bottom-right', label: 'Feedback', icon: 'chat', radius: 14, mode: 'auto', title: 'Send feedback' };
+const SWATCHES = ['#33adff', '#7c3aed', '#16a34a', '#f59e0b', '#ef4444', '#ec4899', '#0c0c0c', '#f4f4f5'];
+const FONTS = ['Inter', 'Plus Jakarta Sans', 'DM Sans', 'Poppins', 'Nunito', 'Work Sans', 'Manrope', 'Outfit', 'Space Grotesk', 'Sora', 'Lexend', 'Rubik', 'Raleway', 'Montserrat', 'Lora', 'Merriweather', 'Playfair Display', 'DM Serif Display', 'Caveat', 'JetBrains Mono'];
+
+// ---------- tiny helpers
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'class') el.className = v;
-    else if (k === 'value' || k === 'checked' || k === 'disabled' || k === 'selected') el[k] = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (['value', 'checked', 'disabled', 'selected'].includes(k)) el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
   return el;
 }
+const P = {   // static icon paths (24 grid, stroked)
+  check: '<path d="m5 12 5 5 9-10"/>', undo: '<path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/>', reply: '<path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v3"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>', link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/>',
+  desktop: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', mobile: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>', tablet: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M11 18h2"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  ext: '<path d="M14 4h6v6M20 4 10 14M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>', up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>', logout: '<path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.7 7L3 21l2-5.3A8 8 0 1 1 21 12z"/>', smile: '<circle cx="12" cy="12" r="9.5"/><path d="M8 14.5a5 5 0 0 0 8 0M9 9.5h.01M15 9.5h.01"/>', keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  chev: '<path d="m6 9 6 6 6-6"/>',
+};
+const ic = (n, cls = 'ic') => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', cls); s.setAttribute('aria-hidden', 'true'); s.innerHTML = P[n]; return s; };   // eslint-disable-line
+const BRAND = { slack: 'M5.04 15.16a2.53 2.53 0 0 1-2.52 2.53A2.53 2.53 0 0 1 0 15.16a2.53 2.53 0 0 1 2.52-2.52h2.52zm1.27 0a2.53 2.53 0 0 1 2.52-2.52 2.53 2.53 0 0 1 2.53 2.52v6.32A2.53 2.53 0 0 1 8.83 24a2.53 2.53 0 0 1-2.52-2.52zM8.83 5.04a2.53 2.53 0 0 1-2.52-2.52A2.53 2.53 0 0 1 8.83 0a2.53 2.53 0 0 1 2.53 2.52v2.52zm0 1.27a2.53 2.53 0 0 1 2.53 2.52 2.53 2.53 0 0 1-2.53 2.53H2.52A2.53 2.53 0 0 1 0 8.83a2.53 2.53 0 0 1 2.52-2.52zM18.96 8.83a2.53 2.53 0 0 1 2.52-2.52A2.53 2.53 0 0 1 24 8.83a2.53 2.53 0 0 1-2.52 2.53h-2.52zm-1.27 0a2.53 2.53 0 0 1-2.52 2.53 2.53 2.53 0 0 1-2.53-2.53V2.52A2.53 2.53 0 0 1 15.17 0a2.53 2.53 0 0 1 2.52 2.52zM15.17 18.96a2.53 2.53 0 0 1 2.52 2.52A2.53 2.53 0 0 1 15.17 24a2.53 2.53 0 0 1-2.53-2.52v-2.52zm0-1.27a2.53 2.53 0 0 1-2.53-2.52 2.53 2.53 0 0 1 2.53-2.53h6.31A2.53 2.53 0 0 1 24 15.17a2.53 2.53 0 0 1-2.52 2.52z',
+  discord: 'M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z',
+  whatsapp: 'M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z' };
+const brandIcon = (k) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = `<path d="${BRAND[k]}"/>`; return s; };   // eslint-disable-line
+const markSvg = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 32 32'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = '<rect width="32" height="32" rx="9" fill="#0c0c0c" stroke="#2e2e2e"/><rect x="5.5" y="6.5" width="21" height="15" rx="5.5" fill="#f1f1ef"/><path fill="#33adff" d="M9 20h6.5L10.4 26.2a.9.9 0 0 1-1.6-.5z"/><circle cx="11.5" cy="14" r="1.7" fill="#0c0c0c"/><circle cx="16" cy="14" r="1.7" fill="#0c0c0c"/><circle cx="20.5" cy="14" r="1.7" fill="#0c0c0c"/>'; return s; };   // eslint-disable-line
+const lockup = (href = '#/') => h('a', { class: 'lockup', href, 'aria-label': 'Feedback by Bright Kumedzro' }, markSvg(), h('span', {}, h('b', {}, 'Feedback'), h('small', {}, 'by Bright Kumedzro')));
+// illustrations: Storyset files live in /illus (placeholders until the owner drops the real ones in), decorative and lazy
+const illus = (name, size = 200) => h('img', { src: `/illus/${name}.svg`, alt: '', width: size, height: Math.round(size * 0.75), loading: 'lazy', decoding: 'async', style: { display: 'block', margin: '0 auto 14px', maxWidth: '100%', height: 'auto' } });
 
-let me = null;
-async function api(path, { method = 'GET', body } = {}) {
-  const r = await fetch('/api/owner/' + path, {
-    method, credentials: 'same-origin',
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (r.status === 401) { me = null; route(); throw new Error('signed out'); }
+// which picture and headline an error gets: offline, rate limited (HTTP 429) or the generic one
+const stateArt = (x) => (x.offline ? 'offline' : x.status === 429 ? 'too-many' : 'error');
+const stateTitle = (x) => (x.offline ? 'You are offline' : x.status === 429 ? 'Slow down a little' : 'Something went wrong');
+
+// ---------- data + chrome
+const S = { me: null, sites: [], site: null };
+let pendingDeletes = new Map(), poll = null, cleanup = [];
+const onRoute = (fn) => cleanup.push(fn);
+
+async function api(path, { method = 'GET', body, keepalive } = {}) {
+  let r;
+  try {
+    r = await fetch('/api/owner/' + path, { method, credentials: 'same-origin', keepalive, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  } catch { throw Object.assign(new Error('You look offline. Check your connection and try again.'), { offline: true }); }
+  if (r.status === 401) { S.me = null; route(); throw new Error('signed out'); }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || 'Something went wrong. Try again.');
+  if (!r.ok) throw Object.assign(new Error(r.status === 429 ? 'Slow down a little. Wait about a minute, then try again.' : data.error || 'Something went wrong. Try again.'), { status: r.status });
   return data;
 }
+function toast(text, { action, onAction, ms = 2600 } = {}) {
+  const t = h('div', { class: 'toast', role: 'status' }, text, action ? h('button', { type: 'button', onclick: () => { onAction?.(); t.remove(); } }, action) : null);
+  document.getElementById('toasts').append(t);
+  const timer = setTimeout(() => t.remove(), ms);
+  t.addEventListener('remove', () => clearTimeout(timer));
+  return t;
+}
+const rtf = (iso) => {
+  const s = Math.max(1, (Date.now() - new Date(iso)) / 1000);
+  if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + ' min ago'; if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+  if (s < 86400 * 7) return Math.floor(s / 86400) + ' d ago';
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+};
+const dayKey = (iso) => { const d = new Date(iso), t = new Date(); const a = new Date(d.getFullYear(), d.getMonth(), d.getDate()), b = new Date(t.getFullYear(), t.getMonth(), t.getDate()); const diff = Math.round((b - a) / 864e5); return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }); };
+const domainOf = (s) => (s.domains || []).find((d) => !d.startsWith('*.') && d !== 'localhost') || (s.domains || [])[0] || '';
+const hue = (str) => { let n = 0; for (const c of str) n = (n * 31 + c.charCodeAt(0)) % 360; return n; };
+function mono(site, cls = '') {
+  const el = h('span', { class: 'mono ' + cls, style: { '--t': `hsl(${hue(site.name)} 80% 66%)` }, 'aria-hidden': 'true' }, [...site.name.trim()][0]?.toUpperCase() || '?');
+  const d = (site.domains || []).find((x) => !x.startsWith('*.') && x.includes('.') && x !== 'localhost');
+  if (d && /^[a-z0-9.-]+$/.test(d)) { const im = new Image(); im.alt = ''; im.referrerPolicy = 'no-referrer'; im.crossOrigin = null; im.onload = () => { if (im.naturalWidth > 8) { el.textContent = ''; el.append(im); } }; im.src = `https://${d}/favicon.ico`; }
+  return el;
+}
+const face = (n, sm) => { const s = SCALE[n]; return h('span', { class: 'face' + (sm ? ' sm' : '') + (s ? '' : ' none'), style: s ? { '--c': s.color } : {}, title: s ? s.word : 'No rating', role: 'img', 'aria-label': s ? `${s.n} of 5, ${s.word}` : 'No rating' }, s ? s.face : '·'); };
+const statusOf = (s) => (s.active === false ? ['paused', 'Paused'] : !s.total ? ['wait', 'Waiting for first feedback'] : ['live', 'Live']);
+const statusPill = (s) => { const [k, t] = statusOf(s); return h('span', { class: 'status ' + k }, h('i'), t); };
+const avg = (s) => (s.avg_rating ? h('span', { class: 'v' }, face(Math.round(s.avg_rating), true), s.avg_rating.toFixed(1)) : h('span', { class: 'v', style: { color: 'var(--faint)' } }, '-'));
 
-function toast(text) {
-  const t = h('div', { class: 'toast', role: 'status' }, text);
-  document.body.append(t);
-  setTimeout(() => t.remove(), 2200);
+function flushPending() { for (const [, p] of pendingDeletes) { clearTimeout(p.timer); p.run(true); } pendingDeletes = new Map(); }
+addEventListener('pagehide', flushPending);
+function nav() { flushPending(); clearInterval(poll); poll = null; cleanup.forEach((f) => f()); cleanup = []; document.querySelectorAll('.drawer,.scrim,.modal').forEach((e) => e.remove()); }
+
+// ---------- shell
+function shell(content, active) {
+  const sites = S.sites;
+  const sideList = h('div', { class: 'navl' }, h('div', { class: 'lbl' }, 'Sites'),
+    sites.map((s) => h('a', { href: '#/site/' + s.id, 'aria-current': active === s.id ? 'page' : null }, mono(s), h('span', { class: 'nm' }, s.name), s.active === false ? h('i', { class: 'pdot', title: 'Paused' }) : null, s.new_count ? h('span', { class: 'badge' }, s.new_count) : null)),
+    h('a', { href: '#/new', id: 'add-site-link' }, h('span', { class: 'mono', style: { '--t': '#8d8d8d' } }, '+'), h('span', { class: 'nm' }, 'Add site')));
+  const side = h('aside', { class: 'side' }, lockup(),
+    h('nav', { class: 'navl', 'aria-label': 'Main' }, h('a', { href: '#/', 'aria-current': active === 'home' ? 'page' : null }, ic('grid'), h('span', { class: 'nm' }, 'Overview'))),
+    sideList,
+    h('div', { class: 'acct' }, h('span', { class: 'em', title: S.me.email }, S.me.email), h('button', { class: 'iconbtn', id: 'logout', type: 'button', 'data-tip': 'Sign out', 'aria-label': 'Sign out', onclick: signOut }, ic('logout'))),
+    h('p', { class: 'byline' }, h('a', { href: 'https://www.brightkumedzro.com', target: '_blank', rel: 'noopener' }, 'Feedback by Bright Kumedzro'), ' · Illustrations by ', h('a', { href: 'https://storyset.com', target: '_blank', rel: 'noopener' }, 'Storyset')));
+  const cur = sites.find((s) => s.id === active);
+  let menu = null;
+  const sw = h('button', { class: 'btn sm', type: 'button', id: 'switcher', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => {
+    if (menu) { menu.remove(); menu = null; sw.setAttribute('aria-expanded', 'false'); return; }
+    menu = h('div', { class: 'menu', role: 'menu' }, h('a', { class: 'sheet-row', href: '#/' }, ic('grid'), 'Overview'), sites.map((s) => h('a', { class: 'sheet-row', href: '#/site/' + s.id }, mono(s), s.name, s.new_count ? h('span', { class: 'badge', style: { marginLeft: 'auto' } }, s.new_count) : null)),
+      h('a', { class: 'sheet-row', href: '#/new' }, ic('plus'), 'Add site'), h('button', { class: 'sheet-row', type: 'button', onclick: signOut }, ic('logout'), 'Sign out'),
+      h('p', { class: 'small muted', style: { margin: '8px 10px 2px' } }, h('a', { href: 'https://www.brightkumedzro.com', target: '_blank', rel: 'noopener' }, 'Feedback by Bright Kumedzro'), ' · Illustrations by ', h('a', { href: 'https://storyset.com', target: '_blank', rel: 'noopener' }, 'Storyset')));
+    sw.parentElement.append(menu); sw.setAttribute('aria-expanded', 'true');
+    menu.addEventListener('click', () => { menu?.remove(); menu = null; });
+  } }, cur ? cur.name : 'Menu', ic('chev'));
+  const top = h('header', { class: 'topbar' }, lockup(), h('div', { class: 'switcher' }, sw));
+  $app.replaceChildren(h('div', { class: 'shell' }, side, h('div', {}, top, h('main', { class: 'main', id: 'main' }, content))));
+}
+async function signOut() {
+  flushPending();
+  await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  S.me = null; S.sites = []; location.hash = ''; route();
 }
 
-const ago = (iso) => {
-  const s = Math.max(1, (Date.now() - new Date(iso)) / 1000);
-  if (s < 60) return 'just now';
-  if (s < 3600) return Math.floor(s / 60) + ' min ago';
-  if (s < 86400) return Math.floor(s / 3600) + ' h ago';
-  if (s < 86400 * 14) return Math.floor(s / 86400) + ' d ago';
-  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-};
-
-// ---- sign in
-function signIn() {
+// ---------- sign in
+function signIn(err) {
   const params = new URLSearchParams(location.search);
-  const err = h('p', { class: 'err', role: 'alert' }, params.get('error') ? 'That sign-in link has expired or was already used. Ask for a new one.' : '');
+  const expired = params.get('error');
   const email = h('input', { type: 'email', id: 'email', required: true, autocomplete: 'email', placeholder: 'you@example.com' });
   const btn = h('button', { class: 'btn primary', type: 'submit' }, 'Email me a sign-in link');
-  const form = h('form', {
-    onsubmit: async (e) => {
-      e.preventDefault();
-      btn.disabled = true; err.textContent = '';
-      try {
-        const r = await fetch('/api/auth/request', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.value }) });
-        if (r.status === 429) throw new Error('Too many tries. Wait a little and try again.');
-        if (!r.ok) throw new Error('Check the email address and try again.');
-        root.replaceChildren(sent(email.value));
-      } catch (x) { err.textContent = x.message; btn.disabled = false; }
-    },
-  }, h('div', { class: 'field' }, h('label', { class: 'f', for: 'email' }, 'Your email'), email), btn, err);
-  root.replaceChildren(h('div', { class: 'center' },
-    h('h1', {}, 'Sign in'),
-    h('p', { class: 'muted' }, 'No password. We email you a link that signs you in.'),
+  const msg = h('p', { class: 'err', role: 'alert' }, err || '');
+  const form = h('form', { onsubmit: async (e) => {
+    e.preventDefault(); btn.disabled = true; msg.textContent = '';
+    try {
+      const r = await fetch('/api/auth/request', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.value }) });
+      if (r.status === 429) { $app.replaceChildren(h('div', { class: 'center', id: 'rate-limited' }, illus('too-many', 240), h('h1', {}, 'Slow down a little. ', h('span', { class: 'rest' }, 'That was a lot of sign-in requests. Wait a few minutes, then try again.')), h('p', { style: { marginTop: '24px' } }, h('button', { class: 'btn primary', type: 'button', onclick: () => signIn() }, 'Try again')))); return; }
+      if (!r.ok) throw new Error('Check the email address and try again.');
+      $app.replaceChildren(sent(email.value));
+    } catch (x) { msg.textContent = x.message; btn.disabled = false; }
+  } }, h('div', { class: 'field' }, h('label', { class: 'f', for: 'email' }, 'Your email'), email), btn, msg);
+  $app.replaceChildren(h('div', { class: 'center' }, lockup('/'),
+    expired ? illus('link-expired') : null,
+    h('h1', {}, expired ? 'That link has run out. ' : 'Sign in. ', h('span', { class: 'rest' }, expired ? 'Sign-in links work once and last 15 minutes. Ask for a fresh one.' : 'No password: we email you a link.')),
     h('div', { class: 'card' }, form)));
+  if (expired) history.replaceState(null, '', '/app');
 }
-function sent(address) {
-  return h('div', { class: 'center' },
-    h('div', { class: 'big-icon' }, '📬'),
-    h('h1', {}, 'Check your email'),
-    h('p', { class: 'muted' }, 'If ', h('b', {}, address), ' can sign in, a link is on its way. It works once and expires in 15 minutes.'),
-    h('p', {}, h('button', { class: 'btn', type: 'button', onclick: signIn }, 'Use a different email')));
-}
+const sent = (address) => h('div', { class: 'center' }, lockup('/'), h('h1', {}, 'Check your email. ', h('span', { class: 'rest' }, `If ${address} can sign in, a link is on its way. It works once and expires in 15 minutes.`)),
+  h('p', { style: { marginTop: '24px' } }, h('button', { class: 'btn', type: 'button', onclick: () => signIn() }, 'Use a different email')));
 
-// ---- sites list
-async function sitesView() {
-  const { sites } = await api('sites');
+// ---------- add site
+function addForm(onDone) {
   const name = h('input', { type: 'text', id: 'sname', maxlength: 60, placeholder: 'My shop', required: true });
   const domains = h('input', { type: 'text', id: 'sdomains', placeholder: 'myshop.com, www.myshop.com' });
   const err = h('p', { class: 'err', role: 'alert' });
-  const form = h('form', {
-    class: 'card hidden', id: 'addform',
-    onsubmit: async (e) => {
-      e.preventDefault(); err.textContent = '';
-      try { const s = await api('sites', { method: 'POST', body: { name: name.value, domains: domains.value } }); location.hash = '#/site/' + s.id + '/widget'; }
-      catch (x) { err.textContent = x.message; }
-    },
-  },
-    h('h2', {}, 'Add a site'),
-    h('div', { class: 'field' }, h('label', { class: 'f', for: 'sname' }, 'Name'), name),
-    h('div', { class: 'field' }, h('label', { class: 'f', for: 'sdomains' }, 'Domains that may send feedback'), domains,
-      h('div', { class: 'muted small', style: 'margin-top:4px' }, 'Hostnames separated by commas. Use *.example.com for subdomains. Leave empty while you set up; it then accepts feedback from anywhere.')),
-    h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Add site'), h('button', { class: 'btn', type: 'button', onclick: () => form.classList.add('hidden') }, 'Cancel')), err);
-  root.replaceChildren(
-    h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:20px' },
-      h('div', {}, h('h1', {}, 'Your sites'), h('p', { class: 'muted', style: 'margin:0' }, sites.length ? 'Open a site to read feedback or change its widget.' : 'Add your first site to get the embed line.')),
-      h('button', { class: 'btn primary', type: 'button', onclick: () => { form.classList.remove('hidden'); name.focus(); } }, '+ Add site')),
-    form,
-    h('div', { class: 'grid', style: 'margin-top:14px' }, sites.map((s) =>
-      h('a', { class: 'card site', href: '#/site/' + s.id },
-        h('b', {}, s.name),
-        h('div', { class: 'muted small', style: 'margin-bottom:10px' }, s.domains.length ? s.domains.join(', ') : 'Accepts feedback from anywhere'),
-        h('span', { class: 'pill' + (s.new_count ? ' new' : '') }, s.new_count + ' new'), ' ',
-        h('span', { class: 'pill' }, s.total + ' total'), ' ',
-        s.plan === 'pro' ? h('span', { class: 'pill' }, 'Pro') : null,
-        s.active === false ? h('span', { class: 'pill paused' }, 'Paused') : null))));
+  return h('form', { class: 'card', id: 'addform', onsubmit: async (e) => {
+    e.preventDefault(); err.textContent = '';
+    try { const s = await api('sites', { method: 'POST', body: { name: name.value, domains: domains.value } }); await loadSites(); location.hash = '#/site/' + s.id + '/widget'; }
+    catch (x) { err.textContent = x.message; }
+  } },
+    h('h3', {}, 'Add a site'),
+    h('div', { class: 'field', style: { marginTop: '16px' } }, h('label', { class: 'f', for: 'sname' }, 'Name'), name),
+    h('div', { class: 'field' }, h('label', { class: 'f', for: 'sdomains' }, 'Domains that may send feedback'), domains, h('div', { class: 'hint' }, 'Hostnames separated by commas; *.example.com covers subdomains. Leave empty while you set up and it accepts feedback from anywhere.')),
+    h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Add site'), onDone ? h('button', { class: 'btn', type: 'button', onclick: onDone }, 'Cancel') : null), err);
+}
+async function loadSites() { S.sites = (await api('sites')).sites; }
+
+// ---------- checklist (ticks itself)
+function snippetFor(site) { return `<script src="${location.origin}/w.js" data-site="${site.public_key}" async></script>`; }
+function codeBlock(text) {
+  return h('div', { class: 'code' }, text, h('button', { class: 'btn sm', type: 'button', onclick: async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1600); } catch { toast('Select the line and copy it'); } } }, 'Copy'));
+}
+function checklist(site) {
+  const root = h('div', { class: 'card', id: 'checklist' });
+  const draw = (s) => {
+    const done = [true, !!s.installed, s.total > 0];
+    const dom = domainOf(s);
+    root.replaceChildren(
+      h('h3', {}, done.every(Boolean) ? 'You are all set' : `Get ${s.name} live`),
+      h('div', { class: 'check', style: { marginTop: '8px' } },
+        h('div', { class: 'it done' }, h('span', { class: 'dot' }, ic('check')), h('div', {}, h('h3', {}, 'Add your site'), h('p', {}, `${s.name} is added.`))),
+        h('div', { class: 'it' + (done[1] ? ' done' : ''), 'data-step': 'install' }, h('span', { class: 'dot' }, ic('check')), h('div', {}, h('h3', {}, 'Install the snippet'),
+          done[1] ? h('p', {}, 'The widget loaded on your site.') : h('div', {}, h('p', {}, 'Paste this before </body> on your site. This ticks by itself the first time the widget loads.'), codeBlock(snippetFor(s))))),
+        h('div', { class: 'it' + (done[2] ? ' done' : ''), 'data-step': 'first' }, h('span', { class: 'dot' }, ic('check')), h('div', {}, h('h3', {}, 'Get your first feedback'),
+          done[2] ? h('p', {}, 'Your first message is in the inbox.') : h('p', {}, 'Open your site, press the button and send a test message. ', dom ? h('a', { href: 'https://' + dom, target: '_blank', rel: 'noopener' }, 'Open ' + dom) : null)))));
+  };
+  draw(site);
+  if (!(site.installed && site.total > 0)) {
+    poll = setInterval(async () => { try { const s = await api('sites/' + site.id); if (s.installed !== site.installed || s.total !== site.total) { Object.assign(site, s); draw(site); await loadSites(); } } catch {} }, 4000);
+  }
+  return root;
 }
 
-// ---- one site
+// ---------- overview
+function bars(series) {
+  const max = Math.max(1, ...series), W = 132, H = 34, w = W / series.length;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'bars'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `Last 30 days: ${series.reduce((a, b) => a + b, 0)} messages`);
+  svg.innerHTML = series.map((n, i) => { const hh = n ? Math.max(4, (n / max) * (H - 2)) : 2; return `<rect x="${(i * w + 1).toFixed(1)}" y="${(H - hh).toFixed(1)}" width="${(w - 2).toFixed(1)}" height="${hh.toFixed(1)}" rx="1.5" class="${i === series.length - 1 && n ? 'today' : n ? 'on' : ''}"/>`; }).join('');
+  return svg;
+}
+function siteCard(s) {
+  return h('a', { class: 'scard', href: '#/site/' + s.id, 'data-site': s.id },
+    h('div', { class: 'top' }, mono(s), h('div', { class: 't' }, h('b', {}, s.name), h('small', {}, domainOf(s) || 'Accepts feedback from anywhere')), statusPill(s)),
+    h('div', { class: 'nums' }, h('div', { class: 'k' }, h('div', {}, h('div', { class: 'v' }, s.new_count, s.new_count ? h('span', { class: 'badge' }, 'new') : null), h('div', { class: 'l' }, 'NEW')), h('div', {}, avg(s), h('div', { class: 'l' }, 'AVG RATING'))), bars(s.series)),
+    s.total ? h('div', { class: 'last' }, face(s.latest_rating, true), h('span', { class: 't' }, s.latest_message || 'No message'), h('time', {}, rtf(s.latest_at))) : h('div', { class: 'last none' }, 'Nothing yet. Messages will show up here.'));
+}
+async function overview(adding) {
+  await loadSites();
+  const sites = S.sites;
+  const done = () => { history.replaceState(null, '', '#/'); overview(); };
+  const form = addForm(sites.length ? done : null);
+  const newest = sites[sites.length - 1];
+  const needs = newest && !(newest.installed && newest.total > 0);
+  shell(h('div', {},
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, sites.length ? 'Your sites. ' : 'Welcome. ', h('span', { class: 'rest' }, sites.length ? 'Open one to read feedback or change its widget.' : 'Add your first site to get the embed line.'))),
+      sites.length ? h('button', { class: 'btn primary', type: 'button', id: 'add-btn', onclick: () => { form.classList.remove('hidden'); form.scrollIntoView({ behavior: 'smooth', block: 'center' }); document.getElementById('sname').focus(); } }, ic('plus'), 'Add site') : null),
+    h('div', { style: { display: 'grid', gap: '16px' } },
+      !sites.length ? illus('no-sites', 220) : null,
+      (adding || !sites.length) ? form : (form.classList.add('hidden'), form),
+      needs ? checklist(newest) : null,
+      sites.length ? h('div', { class: 'sgrid' }, sites.map(siteCard), h('button', { class: 'addcard', type: 'button', onclick: () => { form.classList.remove('hidden'); document.getElementById('sname').focus(); } }, ic('plus'), 'Add another site')) : null)), 'home');
+}
+
+// ---------- site shell
+const TABS = [['', 'Inbox'], ['widget', 'Widget'], ['integrations', 'Integrations'], ['settings', 'Settings']];
 async function siteView(id, tab) {
-  const site = await api('sites/' + id);
-  const tabs = [['inbox', 'Inbox'], ['widget', 'Widget'], ['integrations', 'Integrations'], ['settings', 'Settings']];
+  const [site] = await Promise.all([api('sites/' + id), S.sites.length ? null : loadSites()]);
+  S.site = site;
+  const u = site.usage, dom = domainOf(site);
   const body = h('div');
-  root.replaceChildren(...[
-    h('p', { class: 'small', style: 'margin:0 0 8px' }, h('a', { href: '#/' }, '← All sites')),
-    h('div', { class: 'row', style: 'justify-content:space-between' },
-      h('div', { class: 'row' }, h('h1', { style: 'margin:0' }, site.name),
-        site.active === false ? h('span', { class: 'pill paused' }, 'Paused') : null,
-        site.active === false ? h('button', { class: 'btn small primary', type: 'button', id: 'resume', onclick: async () => { try { await api('sites/' + id, { method: 'PATCH', body: { active: true } }); toast('Resumed. The button returns within a minute.'); route(); } catch (x) { toast(x.message); } } }, 'Resume') : null),
-      site.new_count ? h('span', { class: 'pill new' }, site.new_count + ' new') : null),
-    site.active === false ? h('p', { class: 'muted small', style: 'margin:8px 0 0' }, 'This site is paused: the button is hidden for visitors and no feedback is accepted. Resume it to switch the widget back on.') : null,
-    h('nav', { class: 'tabs', 'aria-label': 'Site sections' }, tabs.map(([k, label]) => h('a', { href: `#/site/${id}${k === 'inbox' ? '' : '/' + k}`, 'aria-current': k === tab ? 'page' : null }, label))),
-    body].filter(Boolean));
+  shell(h('div', {},
+    h('div', { class: 'shead' }, mono(site, 'lg'), h('div', { class: 't' }, h('h1', {}, site.name, statusPill(site)),
+      h('div', { class: 'dom' }, dom ? h('a', { href: 'https://' + dom, target: '_blank', rel: 'noopener' }, dom, ic('ext')) : h('span', {}, 'Accepts feedback from anywhere'))),
+      site.active === false ? h('button', { class: 'btn primary', id: 'resume', type: 'button', onclick: async () => { try { await api('sites/' + id, { method: 'PATCH', body: { active: true } }); toast('Resumed. The button returns within a minute.'); route(); } catch (x) { toast(x.message); } } }, 'Resume') : null),
+    site.active === false ? h('div', { class: 'pausebar' }, illus('paused', 64), h('div', { class: 'grow' }, 'This site is paused: the button is hidden for visitors and no feedback is accepted.')) : null,
+    u.missed > 0 ? h('div', { class: 'pausebar', id: 'missed-note', role: 'status' }, h('div', { class: 'grow' }, `${u.missed} ${u.missed === 1 ? 'message was' : 'messages were'} dropped this month because the monthly limit was reached.`)) : null,
+    h('div', { class: 'statrow', id: 'stats' }, [
+      ['THIS MONTH', h('span', { class: 'v' }, `${u.month}`, h('span', { class: 'muted small', style: { fontWeight: 500 } }, ` / ${u.cap}`))], ['NEW', h('span', { class: 'v', id: 'stat-new' }, site.new_count)],
+      ['AVG RATING', avg(site)], ['LAST FEEDBACK', h('span', { class: 'v' }, site.last_at ? rtf(site.last_at) : '-')],
+    ].map(([l, v]) => h('div', { class: 'k' }, v, h('div', { class: 'l' }, l)))),
+    h('nav', { class: 'tabs', 'aria-label': 'Site sections' }, TABS.map(([k, label]) => h('a', { href: `#/site/${id}${k ? '/' + k : ''}`, 'aria-current': k === tab ? 'page' : null }, label))),
+    body), id);
   if (tab === 'widget') widgetTab(body, site);
   else if (tab === 'integrations') await integrationsTab(body, site);
   else if (tab === 'settings') settingsTab(body, site);
   else await inboxTab(body, site);
 }
 
-// inbox
+// ---------- inbox
 async function inboxTab(body, site) {
-  const f = { status: '', rating: '' };
-  const list = h('div', { class: 'card', style: 'padding:6px 18px' });
-  const more = h('button', { class: 'btn', type: 'button', style: 'margin-top:14px' }, 'Load more');
+  const f = { status: '', rating: '', q: '' };
+  let items = [], next = null, sel = new Set(), cur = -1, drawerId = null, loading = true;
+  const list = h('div', { class: 'list', id: 'list' });
+  const bulkHost = h('div');
+  const more = h('div', { style: { marginTop: '14px', textAlign: 'center' } });
   const qs = (extra = {}) => new URLSearchParams(Object.entries({ ...f, ...extra }).filter(([, v]) => v)).toString();
-  let next = null;
 
-  const exportLink = h('a', { class: 'btn small', href: '#', download: '' }, 'Export CSV');
-  const status = h('select', { 'aria-label': 'Filter by status', onchange: () => { f.status = status.value; load(true); } },
-    h('option', { value: '' }, 'All statuses'), h('option', { value: 'new' }, 'New'), h('option', { value: 'done' }, 'Done'));
-  const rating = h('select', { 'aria-label': 'Filter by rating', onchange: () => { f.rating = rating.value; load(true); } },
-    h('option', { value: '' }, 'Any rating'), [5, 4, 3, 2, 1].map((n) => h('option', { value: n }, `${FACES[n]} ${NAMES[n]}`)));
+  const statusChips = [['', 'All'], ['new', 'New'], ['done', 'Done']].map(([v, l]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(f.status === v), 'data-status': v, onclick: () => { f.status = v; chips(); load(true); } }, l, v === 'new' ? h('span', { class: 'n' }, site.new_count) : null));
+  const ratingChips = [5, 4, 3, 2, 1].map((n) => h('button', { class: 'chip', type: 'button', 'aria-pressed': 'false', 'data-rating': n, 'aria-label': `Rating ${SCALE[n].word}`, title: SCALE[n].word, onclick: () => { f.rating = f.rating === String(n) ? '' : String(n); chips(); load(true); } }, h('span', { class: 'f' }, SCALE[n].face)));
+  const chips = () => { statusChips.forEach((c) => c.setAttribute('aria-pressed', String(f.status === c.dataset.status))); ratingChips.forEach((c) => c.setAttribute('aria-pressed', String(f.rating === c.dataset.rating))); };
+  const search = h('input', { type: 'search', id: 'search', placeholder: 'Search', 'aria-label': 'Search feedback' });
+  let st; search.addEventListener('input', () => { clearTimeout(st); st = setTimeout(() => { f.q = search.value.trim(); load(true); }, 250); });
+  const exp = h('a', { class: 'btn sm', id: 'export', href: '#', download: '' }, 'Export CSV');
+  const selAll = h('input', { type: 'checkbox', class: 'selall', 'aria-label': 'Select all', onchange: (e) => { sel = e.target.checked ? new Set(items.map((i) => i.id)) : new Set(); renderList(); } });
+  const toolbar = h('div', { class: 'toolbar' }, selAll, h('div', { class: 'chips' }, statusChips), h('span', { class: 'sep' }), h('div', { class: 'chips' }, ratingChips), h('label', { class: 'search' }, ic('search'), search), h('span', { class: 'grow' }), h('button', { class: 'iconbtn', type: 'button', 'data-tip': 'Keyboard shortcuts', 'aria-label': 'Keyboard shortcuts', onclick: helpModal }, ic('keyboard')), exp);
 
-  function item(it) {
-    const row = h('article', { class: 'fb' + (it.status === 'done' ? ' isdone' : '') },
-      h('div', { class: 'face', title: it.rating ? NAMES[it.rating] : 'No rating', 'aria-label': it.rating ? `Rating ${it.rating} of 5, ${NAMES[it.rating]}` : 'No rating' }, it.rating ? FACES[it.rating] : '·'),
-      h('div', {},
-        h('p', { class: 'msg' + (it.message ? '' : ' none') }, it.message || 'No message'),
-        h('div', { class: 'meta' },
-          it.email ? h('span', {}, it.email) : null,
-          it.page_url ? h('span', { title: it.page_url }, pathOf(it.page_url)) : null,
-          h('span', {}, [it.device, it.os, it.browser].filter(Boolean).join(' · ')),
-          it.viewport ? h('span', {}, it.viewport) : null,
-          it.lang ? h('span', {}, it.lang) : null,
-          h('time', { datetime: it.created_at, title: new Date(it.created_at).toLocaleString() }, ago(it.created_at)))),
-      h('div', { class: 'acts' },
-        h('span', { class: 'pill ' + it.status }, it.status),
-        h('button', {
-          class: 'btn small', type: 'button',
-          onclick: async (e) => {
-            const to = it.status === 'done' ? 'new' : 'done';
-            e.target.disabled = true;
-            try { await api('feedback/' + it.id, { method: 'PATCH', body: { status: to } }); it.status = to; row.replaceWith(item(it)); } catch (x) { toast(x.message); e.target.disabled = false; }
-          },
-        }, it.status === 'done' ? 'Undo' : 'Mark done'),
-        h('button', {
-          class: 'btn small danger', type: 'button',
-          onclick: async () => {
-            if (!confirm('Delete this feedback for good?')) return;
-            try { await api('feedback/' + it.id, { method: 'DELETE' }); row.remove(); if (!list.children.length) empty(); } catch (x) { toast(x.message); }
-          },
-        }, 'Delete')));
-    return row;
+  const refreshCounts = async () => { try { const s = await api('sites/' + site.id); site.new_count = s.new_count; document.getElementById('stat-new').textContent = s.new_count; const n = statusChips[1].querySelector('.n'); if (n) n.textContent = s.new_count; loadSites(); } catch {} };
+
+  async function mutate(ids, action) {
+    try { await api('feedback/bulk', { method: 'POST', body: { ids, action } }); } catch (x) { toast(x.message); return false; }
+    if (action !== 'delete') for (const it of items) if (ids.includes(it.id)) it.status = action;
+    refreshCounts(); return true;
   }
-  const empty = () => list.replaceChildren(h('div', { class: 'empty' }, f.status || f.rating ? 'Nothing matches these filters.' : 'No feedback yet. Add the embed line from the Widget tab to your site and it will show up here.'));
+  async function setStatus(ids, to) {
+    const ok = await mutate(ids, to); if (!ok) return;
+    if (f.status && f.status !== to) items = items.filter((i) => !ids.includes(i.id));
+    sel = new Set([...sel].filter((x) => items.some((i) => i.id === x))); renderList(); if (drawerId) openDrawer(drawerId, true);
+  }
+  function softDelete(ids) {
+    const removed = items.filter((i) => ids.includes(i.id));
+    items = items.filter((i) => !ids.includes(i.id)); sel = new Set(); cur = Math.min(cur, items.length - 1);
+    if (drawerId && ids.includes(drawerId)) closeDrawer();
+    renderList();
+    const key = Math.random().toString(36).slice(2);
+    const run = async (quiet) => { pendingDeletes.delete(key); try { await api('feedback/bulk', { method: 'POST', body: { ids, action: 'delete' }, keepalive: true }); if (!quiet) refreshCounts(); } catch (x) { if (!quiet) toast(x.message); } };
+    const timer = setTimeout(() => run(false), 6000);
+    pendingDeletes.set(key, { timer, run });
+    toast(`${removed.length} deleted`, { action: 'Undo', ms: 6000, onAction: () => { clearTimeout(timer); pendingDeletes.delete(key); items = [...items, ...removed].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)); renderList(); } });
+  }
 
+  const deviceIc = (d) => ic(d === 'mobile' ? 'mobile' : d === 'tablet' ? 'tablet' : 'desktop');
+  const pathOf = (u) => { try { const x = new URL(u); return x.pathname + (x.pathname === '/' ? '' : ''); } catch { return u; } };
+  function rowEl(it, idx) {
+    const el = h('div', { class: 'fbrow' + (it.status === 'new' ? ' new' : ' done') + (idx === cur ? ' focus' : ''), tabindex: 0, role: 'button', 'data-id': it.id, 'aria-label': `${it.rating ? SCALE[it.rating].word + ', ' : ''}${it.message || 'No message'}`, onclick: () => { cur = idx; openDrawer(it.id); }, onkeydown: (e) => { if (e.key === 'Enter' && e.target === el) { e.preventDefault(); openDrawer(it.id); } } },
+      h('label', { class: 'chk', onclick: (e) => e.stopPropagation() }, h('input', { type: 'checkbox', checked: sel.has(it.id), 'aria-label': 'Select', onchange: (e) => { e.target.checked ? sel.add(it.id) : sel.delete(it.id); renderBulk(); el.classList.toggle('sel', e.target.checked); } })),
+      face(it.rating),
+      h('div', {}, h('p', { class: 'msg' + (it.message ? '' : ' none') }, it.message || 'No message'),
+        h('div', { class: 'meta' }, it.page_url ? h('span', { title: it.page_url }, ic('link'), h('span', { class: 'tx' }, pathOf(it.page_url))) : null,
+          it.device ? h('span', {}, deviceIc(it.device), h('span', { class: 'tx' }, [it.device, it.browser].filter(Boolean).join(' · '))) : null,
+          h('span', {}, ic('clock'), h('time', { datetime: it.created_at, title: new Date(it.created_at).toLocaleString() }, rtf(it.created_at))),
+          it.email ? h('span', {}, ic('mail'), h('span', { class: 'tx' }, it.email)) : null)),
+      h('div', { class: 'acts', onclick: (e) => e.stopPropagation() },
+        h('button', { class: 'iconbtn', type: 'button', 'data-tip': it.status === 'done' ? 'Mark new' : 'Mark done', 'aria-label': it.status === 'done' ? 'Mark as new' : 'Mark as done', onclick: () => setStatus([it.id], it.status === 'done' ? 'new' : 'done') }, ic(it.status === 'done' ? 'undo' : 'check')),
+        it.email ? h('a', { class: 'iconbtn', href: replyHref(it, site), 'data-tip': 'Reply by email', 'aria-label': 'Reply by email' }, ic('reply')) : null,
+        h('button', { class: 'iconbtn danger', type: 'button', 'data-tip': 'Delete', 'aria-label': 'Delete', onclick: () => softDelete([it.id]) }, ic('trash'))));
+    return el;
+  }
+  function renderBulk() {
+    if (!sel.size) { bulkHost.replaceChildren(); selAll.checked = false; return; }
+    selAll.checked = sel.size === items.length;
+    bulkHost.replaceChildren(h('div', { class: 'bulk', id: 'bulk' }, `${sel.size} selected`,
+      h('button', { class: 'btn sm', type: 'button', id: 'bulk-done', onclick: () => setStatus([...sel], 'done') }, ic('check'), 'Mark done'),
+      h('button', { class: 'btn sm', type: 'button', onclick: () => setStatus([...sel], 'new') }, 'Mark new'),
+      h('button', { class: 'btn sm danger', type: 'button', id: 'bulk-del', onclick: () => softDelete([...sel]) }, ic('trash'), 'Delete'),
+      h('button', { class: 'btn sm', type: 'button', onclick: () => { sel = new Set(); renderList(); } }, 'Clear')));
+  }
+  function renderList() {
+    list.replaceChildren();
+    if (loading) { for (let i = 0; i < 5; i++) list.append(h('div', { class: 'skrow' }, h('div', { class: 'skel', style: { width: '40px', height: '40px', borderRadius: '50%' } }), h('div', {}, h('div', { class: 'skel', style: { height: '14px', width: `${60 + i * 7}%`, marginBottom: '10px' } }), h('div', { class: 'skel', style: { height: '11px', width: '34%' } })))); renderBulk(); return; }
+    if (!items.length) {
+      const filtered = f.status || f.rating || f.q;
+      list.append(h('div', { class: 'empty', id: 'empty' }, illus(filtered ? 'no-results' : 'no-feedback', 200),
+        h('h3', {}, filtered ? 'Nothing matches' : 'No feedback yet'),
+        h('p', {}, filtered ? 'Try a different search or clear the filters.' : 'Here is how to test your widget: open your site, press the button, pick a face and send a message. It lands here in a second.'),
+        filtered ? h('button', { class: 'btn', type: 'button', onclick: () => { f.status = f.rating = f.q = ''; search.value = ''; chips(); load(true); } }, 'Clear filters')
+          : h('div', { class: 'row', style: { justifyContent: 'center' } }, domainOf(site) ? h('a', { class: 'btn primary', href: 'https://' + domainOf(site), target: '_blank', rel: 'noopener' }, 'Open your site') : null, h('a', { class: 'btn', href: `#/site/${site.id}/widget` }, 'Get the embed line'))));
+      renderBulk(); return;
+    }
+    let last = '';
+    items.forEach((it, idx) => { const k = dayKey(it.created_at); if (k !== last) { list.append(h('div', { class: 'day' }, k)); last = k; } list.append(rowEl(it, idx)); });
+    list.classList.toggle('sel-mode', sel.size > 0);
+    renderBulk();
+  }
   async function load(reset) {
-    if (reset) { list.replaceChildren(); next = null; }
-    const { items, next: n } = await api(`sites/${site.id}/feedback?${qs(next ? { before: next } : {})}`);
-    next = n;
-    exportLink.href = `/api/owner/sites/${site.id}/export.csv?${qs()}`;
-    for (const it of items) list.append(item(it));
-    if (reset && !items.length) empty();
-    more.classList.toggle('hidden', !next);
+    if (reset) { items = []; next = null; loading = true; sel = new Set(); cur = -1; renderList(); }
+    try {
+      const r = await api(`sites/${site.id}/feedback?${qs(next ? { before: next } : {})}`);
+      loading = false; items = items.concat(r.items); next = r.next;
+    } catch (x) { loading = false; if (x.message !== 'signed out') { list.replaceChildren(h('div', { class: 'empty' }, illus(stateArt(x), 200), h('h3', {}, stateTitle(x)), h('p', {}, x.message), h('button', { class: 'btn', type: 'button', onclick: () => load(true) }, 'Try again'))); } return; }
+    exp.href = `/api/owner/sites/${site.id}/export.csv?${qs()}`;
+    more.replaceChildren(...(next ? [h('button', { class: 'btn', type: 'button', onclick: () => load(false) }, 'Load more')] : []));
+    renderList();
   }
-  more.onclick = () => load(false);
 
-  const u = site.usage;
-  body.append(...[
-    u.missed > 0 ? h('div', { class: 'card', style: 'border-color:var(--bad);margin-bottom:14px' }, `This site hit its free limit of ${u.cap} feedback a month, so ${u.missed} newer ${u.missed === 1 ? 'message was' : 'messages were'} not saved. Visitors still saw "Thank you".`) : null,
-    h('div', { class: 'filters' }, status, rating, h('span', { class: 'grow' }), h('span', { class: 'muted small' }, `${u.month} of ${u.cap} this month`), exportLink),
-    list, more].filter(Boolean));
+  // drawer
+  function closeDrawer() { drawerId = null; document.querySelectorAll('.drawer,.scrim').forEach((e) => e.remove()); }
+  function openDrawer(id, keep) {
+    const i = items.findIndex((x) => x.id === id); if (i < 0) return;
+    const it = items[i]; drawerId = id; cur = i;
+    document.querySelectorAll('.drawer,.scrim').forEach((e) => e.remove());
+    const dl = [['Page', safeHref(it.page_url) ? h('a', { href: safeHref(it.page_url), target: '_blank', rel: 'noopener noreferrer' }, it.page_url) : (it.page_url || '-')], ['Email', it.email ? h('a', { href: replyHref(it, site) }, it.email) : 'Not left'], ['Device', it.device || '-'], ['Browser', it.browser || '-'], ['System', it.os || '-'], ['Screen', it.viewport || '-'], ['Language', it.lang || '-'], ['Received', new Date(it.created_at).toLocaleString()]];
+    const sc = SCALE[it.rating];
+    const d = h('aside', { class: 'drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Feedback details' },
+      h('header', {}, h('span', { class: 'small muted' }, `${i + 1} of ${items.length}`), h('span', { class: 'row', style: { gap: '2px' } },
+        h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Previous', 'data-tip': 'Previous (k)', onclick: () => items[i - 1] && openDrawer(items[i - 1].id) }, ic('up')), h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Next', 'data-tip': 'Next (j)', onclick: () => items[i + 1] && openDrawer(items[i + 1].id) }, ic('down')),
+        h('button', { class: 'iconbtn', type: 'button', id: 'drawer-close', 'aria-label': 'Close', 'data-tip': 'Close (Esc)', onclick: closeDrawer }, ic('x')))),
+      h('div', { class: 'body' }, h('div', { class: 'row' }, face(it.rating), h('div', {}, h('div', { class: 'word', style: sc ? { '--c': sc.color } : {} }, sc ? sc.word : 'No rating'), h('span', { class: 'status ' + (it.status === 'new' ? 'wait' : 'live') }, h('i'), it.status === 'new' ? 'New' : 'Done'))),
+        h('p', { class: 'big-msg', id: 'drawer-msg' }, it.message || 'No message'), h('dl', {}, dl.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))),
+      h('footer', {}, it.email ? h('a', { class: 'btn primary', href: replyHref(it, site), id: 'drawer-reply' }, ic('reply'), 'Reply') : null,
+        h('button', { class: 'btn', type: 'button', id: 'drawer-done', onclick: () => setStatus([it.id], it.status === 'done' ? 'new' : 'done') }, ic(it.status === 'done' ? 'undo' : 'check'), it.status === 'done' ? 'Mark new' : 'Mark done'),
+        h('button', { class: 'btn danger', type: 'button', onclick: () => softDelete([it.id]) }, ic('trash'), 'Delete')));
+    document.body.append(h('div', { class: 'scrim', onclick: closeDrawer }), d);
+    if (!keep) d.querySelector('#drawer-close').focus();
+    renderList();
+  }
+  function helpModal() {
+    if (document.querySelector('.modal')) return;
+    const rows = [['j / k', 'Next / previous message'], ['Enter', 'Open message'], ['e', 'Mark done / new'], ['x', 'Select'], ['#', 'Delete (with undo)'], ['Esc', 'Close'], ['?', 'This help']];
+    const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Keyboard shortcuts' }, h('h3', {}, 'Keyboard shortcuts'), h('dl', {}, rows.flatMap(([k, d]) => [h('dt', {}, k.split(' / ').map((x) => h('kbd', {}, x))), h('dd', {}, d)])), h('div', { style: { marginTop: '18px' } }, h('button', { class: 'btn sm', type: 'button', onclick: () => m.remove() }, 'Close')));
+    document.body.append(m); m.querySelector('button').focus();
+  }
+  const keys = (e) => {
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+    const modal = document.querySelector('.modal');
+    if (e.key === 'Escape') { if (modal) modal.remove(); else if (drawerId) closeDrawer(); return; }
+    if (modal) return;
+    const move = (d) => { if (!items.length) return; cur = Math.max(0, Math.min(items.length - 1, (cur < 0 ? (d > 0 ? -1 : items.length) : cur) + d)); if (drawerId) openDrawer(items[cur].id, true); else { renderList(); const el = list.querySelector(`[data-id="${items[cur].id}"]`); el?.focus(); el?.scrollIntoView({ block: 'nearest' }); } };
+    const it = items[cur];
+    if (e.key === 'j' || e.key === 'ArrowDown' && !e.target.closest('select')) { e.preventDefault(); move(1); }
+    else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if (e.key === '?') helpModal();
+    else if (it && e.key === 'e') setStatus([it.id], it.status === 'done' ? 'new' : 'done');
+    else if (it && e.key === '#') softDelete([it.id]);
+    else if (it && e.key === 'x') { sel.has(it.id) ? sel.delete(it.id) : sel.add(it.id); renderList(); list.querySelector(`[data-id="${it.id}"]`)?.focus(); }
+    else if (it && e.key === 'Enter' && !drawerId && document.activeElement === document.body) openDrawer(it.id);
+  };
+  addEventListener('keydown', keys); onRoute(() => removeEventListener('keydown', keys));
+
+  body.append(toolbar, bulkHost, list, more);
+  if (site.total === 0 && !site.installed) body.prepend(h('div', { style: { marginBottom: '16px' } }, checklist(Object.assign({}, site, { name: site.name }))));
+  renderList();
   await load(true);
 }
-function pathOf(u) { try { const x = new URL(u); return x.host + x.pathname; } catch { return u; } }
+const safeHref = (u) => (/^https?:\/\//i.test(u) ? u : null);   // page URLs become links only when they are http(s)
+const replyHref = (it, site) => `mailto:${encodeURIComponent(it.email).replace(/%40/g, '@')}?subject=${encodeURIComponent('Re: your feedback on ' + site.name)}&body=${encodeURIComponent(`\n\n> ${(it.message || '').slice(0, 300).replace(/\n/g, '\n> ')}`)}`;
 
-// widget tab: install line, customiser, live preview
+// ---------- widget tab
+function lum(hex) { const n = parseInt(hex.slice(1), 16), a = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * a[0] + .7152 * a[1] + .0722 * a[2]; }
+const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+
 function widgetTab(body, site) {
-  const theme = { ...DEFAULT_THEME, ...site.theme };
-  const origin = location.origin;
-  const snippet = `<script src="${origin}/w.js" data-site="${site.public_key}" async></script>`;
-  let alertOn = site.alert_email;
+  const saved = { ...DEFAULT_THEME, ...site.theme };
+  const theme = { ...saved };
   const frame = h('iframe', { title: 'Live widget preview', src: `/app/preview?key=${encodeURIComponent(site.public_key)}` });
-  const push = () => frame.contentWindow?.postMessage({ fb: 'theme', theme }, location.origin);
-  addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.fb === 'ready' && e.source === frame.contentWindow) push(); });
+  const stage = h('div', { class: 'frame' }, frame);
+  let host = 'light';
+  const push = () => { frame.contentWindow?.postMessage({ fb: 'theme', theme }, location.origin); frame.contentWindow?.postMessage({ fb: 'host', dark: host === 'dark' }, location.origin); };
+  const onMsg = (e) => { if (e.origin === location.origin && e.data?.fb === 'ready' && e.source === frame.contentWindow) push(); };
+  addEventListener('message', onMsg); onRoute(() => removeEventListener('message', onMsg));
+  frame.addEventListener('load', push);
 
-  const field = (label, input, id) => h('div', { class: 'field' }, h('label', { class: 'f', for: id }, label), input);
-  const bind = (id, key, conv = (v) => v) => (e) => { theme[key] = conv(e.target.value); push(); };
-  const sel = (id, key, opts) => h('select', { id, onchange: bind(id, key) }, opts.map(([v, t]) => h('option', { value: v, selected: theme[key] === v }, t)));
+  const bar = h('div', { class: 'savebar', id: 'savebar', role: 'region', 'aria-label': 'Unsaved changes' }, 'Unsaved changes',
+    h('button', { class: 'btn sm', type: 'button', id: 'discard', onclick: () => { Object.assign(theme, saved); rebuild(); push(); dirty(); } }, 'Discard'),
+    h('button', { class: 'btn sm save', type: 'button', id: 'save-theme', onclick: async (e) => {
+      const btn = e.currentTarget; btn.disabled = true;
+      try { const r = await api('sites/' + site.id, { method: 'PATCH', body: { theme } }); Object.assign(saved, { ...DEFAULT_THEME, ...r.theme }); dirty(); toast('Saved. Live on your site within a minute.'); } catch (x) { toast(x.message); } finally { btn.disabled = false; }
+    } }, 'Save'));
+  const dirty = () => bar.classList.toggle('show', JSON.stringify(theme) !== JSON.stringify(saved));
+  const set = (k, v) => { theme[k] = v; push(); dirty(); };
+  onRoute(() => bar.remove());
 
-  const color = h('input', { type: 'color', id: 'c-color', value: theme.color, oninput: (e) => { theme.color = e.target.value; hex.value = e.target.value; push(); } });
-  const hex = h('input', { type: 'text', id: 'c-hex', value: theme.color, maxlength: 7, 'aria-label': 'Colour hex code', style: 'width:110px', oninput: (e) => { if (/^#[0-9a-f]{6}$/i.test(e.target.value)) { theme.color = e.target.value.toLowerCase(); color.value = theme.color; push(); } } });
-  const radiusOut = h('span', { class: 'muted small' }, theme.radius + ' px');
-  const fonts = h('datalist', { id: 'fontlist' }, FONTS.map((f) => h('option', { value: f })));
-  const msg = h('span', { class: 'muted small' });
-  const save = h('button', {
-    class: 'btn primary', type: 'button',
-    onclick: async () => {
-      save.disabled = true; msg.textContent = '';
-      try { await api('sites/' + site.id, { method: 'PATCH', body: { theme, alert_email: alertOn } }); msg.textContent = 'Saved. Live on your site within 5 minutes.'; }
-      catch (x) { msg.textContent = x.message; msg.style.color = 'var(--bad)'; } finally { save.disabled = false; }
-    },
-  }, 'Save changes');
+  const controls = h('div');
+  function rebuild() {
+    const warn = h('div', { class: 'warn hidden', id: 'contrast-warn' });
+    const checkContrast = () => {
+      const c = theme.color, bgs = theme.mode === 'dark' ? ['#18181b'] : theme.mode === 'light' ? ['#ffffff'] : ['#ffffff', '#18181b'];
+      const worst = Math.min(...bgs.map((b) => contrast(c, b)));
+      warn.classList.toggle('hidden', worst >= 2);
+      warn.textContent = `This colour is close to the panel background (contrast ${worst.toFixed(1)}:1), so the selected face ring and focus outline will be hard to see. Pick a stronger colour or change the panel theme.`;
+    };
+    const sw = SWATCHES.map((c) => h('button', { type: 'button', style: { background: c }, 'aria-label': 'Colour ' + c, 'aria-pressed': String(theme.color === c), 'data-color': c, onclick: () => { set('color', c); hex.value = c; picker.value = c; sw.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.color === c))); checkContrast(); } }));
+    const picker = h('input', { type: 'color', value: theme.color, 'aria-label': 'Custom colour', oninput: (e) => { set('color', e.target.value); hex.value = e.target.value; sw.forEach((b) => b.setAttribute('aria-pressed', 'false')); checkContrast(); } });
+    const hex = h('input', { type: 'text', class: 'hex', id: 'c-hex', value: theme.color, maxlength: 7, 'aria-label': 'Colour hex code', oninput: (e) => { if (/^#[0-9a-f]{6}$/i.test(e.target.value)) { set('color', e.target.value.toLowerCase()); picker.value = theme.color; sw.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.color === theme.color))); checkContrast(); } } });
+    const seg = (key, opts) => { const bs = opts.map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String(theme[key] === v), 'data-v': v, onclick: () => { set(key, v); bs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))); if (key === 'mode') checkContrast(); } }, l)); return h('div', { class: 'seg', role: 'group' }, bs); };
+    // fonts, each in its own face
+    const fsearch = h('input', { type: 'search', placeholder: 'Search fonts, or type any Google Font name', id: 'c-font', 'aria-label': 'Search fonts', value: '' });
+    const fl = h('div', { class: 'fl' });
+    const drawFonts = () => {
+      const q = fsearch.value.trim().toLowerCase();
+      const all = [['', 'System default'], ...FONTS.map((f) => [f, f])].filter(([, n]) => !q || n.toLowerCase().includes(q));
+      fl.replaceChildren(...all.map(([v, n]) => h('button', { type: 'button', style: { fontFamily: v ? `"${v}", system-ui` : 'system-ui' }, 'aria-pressed': String(theme.font === v), onclick: () => { set('font', v); drawFonts(); } }, n, h('small', {}, theme.font === v ? 'Selected' : ''))));
+      if (q && !all.length && /^[A-Za-z0-9 ]{2,50}$/.test(fsearch.value.trim())) fl.append(h('button', { type: 'button', onclick: () => { set('font', fsearch.value.trim()); drawFonts(); } }, `Use "${fsearch.value.trim()}" from Google Fonts`));
+    };
+    fsearch.addEventListener('input', drawFonts); drawFonts();
+    const iconChoice = (v, label, path) => h('button', { type: 'button', class: 'choice', 'aria-pressed': String(theme.icon === v), 'data-v': v, onclick: (e) => { set('icon', v); controls.querySelectorAll('.choice').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))); } },
+      h('span', { class: 'pv-pill', style: { '--c': theme.color } }, path ? (() => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = path; return s; })() : null, 'Aa'), label);
+    const corner = (v) => h('button', { type: 'button', class: { 'top-left': 'tl', 'top-right': 'tr', 'bottom-left': 'bl', 'bottom-right': 'br' }[v], 'aria-label': v.replace('-', ' '), 'aria-pressed': String(theme.position === v), 'data-v': v, onclick: () => { set('position', v); controls.querySelectorAll('.corners button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))); } });
+    const box = h('div', { class: 'box', style: { borderRadius: theme.radius + 'px' } });
+    const rv = h('span', { class: 'muted small' }, theme.radius + ' px');
+    controls.replaceChildren(
+      h('div', { class: 'sec' }, h('h3', {}, 'Brand'),
+        h('div', { class: 'field' }, h('label', { class: 'f' }, 'Colour'), h('div', { class: 'swatches' }, sw, h('span', { class: 'custom' }, picker, hex)), warn),
+        h('div', { class: 'field' }, h('label', { class: 'f' }, 'Font'), h('div', { class: 'fontbox' }, fsearch, fl), h('p', { class: 'hint', id: 'font-note' }, 'Custom fonts load from Google Fonts, so the browsers of your visitors contact Google to fetch them. System default makes no extra request.')),
+        h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f' }, 'Panel theme'), seg('mode', [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']]))),
+      h('div', { class: 'sec' }, h('h3', {}, 'Button'),
+        h('div', { class: 'field' }, h('label', { class: 'f', for: 'c-label' }, 'Label'), h('input', { type: 'text', id: 'c-label', maxlength: 24, value: theme.label, oninput: (e) => set('label', e.target.value) })),
+        h('div', { class: 'field' }, h('label', { class: 'f' }, 'Icon'), h('div', { class: 'choices' }, iconChoice('chat', 'Chat', P.chat), iconChoice('smile', 'Smile', P.smile), iconChoice('none', 'No icon', null))),
+        h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f' }, 'Position'), h('div', { class: 'corners', role: 'group', 'aria-label': 'Button position' }, corner('top-left'), corner('top-right'), corner('bottom-left'), corner('bottom-right')))),
+      h('div', { class: 'sec' }, h('h3', {}, 'Panel'),
+        h('div', { class: 'field' }, h('label', { class: 'f', for: 'c-title' }, 'Title'), h('input', { type: 'text', id: 'c-title', maxlength: 60, value: theme.title, oninput: (e) => set('title', e.target.value) })),
+        h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f', for: 'c-radius' }, 'Corner radius ', rv), h('div', { class: 'rad' }, box, h('input', { type: 'range', id: 'c-radius', min: 0, max: 28, value: theme.radius, oninput: (e) => { set('radius', +e.target.value); rv.textContent = theme.radius + ' px'; box.style.borderRadius = theme.radius + 'px'; } })))));
+    checkContrast();
+  }
+  rebuild();
+
+  const devSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Preview device' }, ['desktop', 'mobile'].map((d, i) => h('button', { type: 'button', 'aria-pressed': String(i === 0), 'data-v': d, onclick: (e) => { stage.classList.toggle('mobile', d === 'mobile'); devSeg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d))); } }, d === 'desktop' ? 'Desktop' : 'Mobile')));
+  const hostSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Preview page' }, ['light', 'dark'].map((d, i) => h('button', { type: 'button', 'aria-pressed': String(i === 0), 'data-v': d, onclick: () => { host = d; hostSeg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d))); push(); } }, d === 'light' ? 'Light page' : 'Dark page')));
 
   body.append(
-    h('div', { class: 'card', style: 'margin-bottom:20px' },
-      h('h2', {}, 'Add it to your site'),
-      h('p', { class: 'muted small', style: 'margin-top:0' }, 'Paste this line before </body> on every page where you want the button.'),
-      h('div', { class: 'code' }, snippet, h('button', { class: 'btn small', type: 'button', onclick: async (e) => { try { await navigator.clipboard.writeText(snippet); e.target.textContent = 'Copied'; setTimeout(() => (e.target.textContent = 'Copy'), 1600); } catch { toast('Select the line and copy it'); } } }, 'Copy')),
-      site.domains.length ? null : h('p', { class: 'muted small', style: 'margin-bottom:0' }, 'This site accepts feedback from anywhere. Add its domain under Settings once it is live.')),
-    h('div', { class: 'split' },
-      h('div', { class: 'card' },
-        h('h2', {}, 'Customise'),
-        h('div', { class: 'field' }, h('label', { class: 'f', for: 'c-hex' }, 'Colour'), h('div', { class: 'row' }, color, hex)),
-        field('Panel title', h('input', { type: 'text', id: 'c-title', maxlength: 60, value: theme.title, oninput: bind('c-title', 'title') }), 'c-title'),
-        field('Button label', h('input', { type: 'text', id: 'c-label', maxlength: 24, value: theme.label, oninput: bind('c-label', 'label') }), 'c-label'),
-        field('Button icon', sel('c-icon', 'icon', [['chat', 'Chat bubble'], ['smile', 'Smile'], ['none', 'No icon']]), 'c-icon'),
-        field('Position', sel('c-pos', 'position', [['bottom-right', 'Bottom right'], ['bottom-left', 'Bottom left'], ['top-right', 'Top right'], ['top-left', 'Top left']]), 'c-pos'),
-        field('Panel theme', sel('c-mode', 'mode', [['auto', 'Match the visitor (auto)'], ['light', 'Light'], ['dark', 'Dark']]), 'c-mode'),
-        field('Font (any Google Font name, empty = system font)', h('input', { type: 'text', id: 'c-font', list: 'fontlist', maxlength: 50, value: theme.font, placeholder: 'System font', oninput: bind('c-font', 'font') }), 'c-font'), fonts,
-        h('div', { class: 'field' }, h('label', { class: 'f', for: 'c-radius' }, 'Corner radius ', radiusOut),
-          h('input', { type: 'range', id: 'c-radius', min: 0, max: 28, value: theme.radius, oninput: (e) => { theme.radius = +e.target.value; radiusOut.textContent = theme.radius + ' px'; push(); } })),
-        h('div', { class: 'field' }, h('label', { class: 'f' }, h('input', { type: 'checkbox', id: 'c-alert', checked: alertOn, onchange: (e) => { alertOn = e.target.checked; }, style: 'margin-right:8px' }), 'Email me when new feedback arrives')),
-        h('div', { class: 'row' }, save, msg)),
-      h('div', { class: 'preview' }, h('div', { class: 'bar' }, 'Live preview: this is the real widget, nothing is sent'), frame)));
-  frame.addEventListener('load', push);
+    h('div', { class: 'sec', style: { marginBottom: '24px' } }, h('h3', {}, 'Add it to your site'), h('p', { class: 'muted small', style: { margin: '-6px 0 14px' } }, 'Paste this line before </body> on every page where you want the button.'), codeBlock(snippetFor(site))),
+    h('div', { class: 'wgrid' }, controls, h('div', { class: 'pv' }, h('div', { class: 'bar' }, h('span', { class: 'small muted' }, 'Live preview. Nothing is sent.'), h('span', { class: 'row' }, devSeg, hostSeg)), h('div', { class: 'stage' }, stage))));
+  document.body.append(bar);
 }
 
-// settings: details, pause, danger zone
-function settingsTab(body, site) {
-  const name = h('input', { type: 'text', id: 's-name', maxlength: 60, value: site.name });
-  const domains = h('input', { type: 'text', id: 's-domains', value: site.domains.join(', '), placeholder: 'example.com, *.example.com' });
-  const msg = h('p', { class: 'small', role: 'status', style: 'margin:10px 0 0' });
-  const paused = site.active === false;
-  const confirm = h('input', { type: 'text', id: 's-confirm', autocomplete: 'off', placeholder: site.name, 'aria-label': 'Type the site name to confirm' });
-  const del = h('button', {
-    class: 'btn danger', type: 'button', id: 'delete-site', disabled: true,
-    onclick: async () => {
-      del.disabled = true;
-      try { await api('sites/' + site.id, { method: 'DELETE', body: { confirm: confirm.value } }); toast('Site deleted'); location.hash = '#/'; }
-      catch (x) { toast(x.message); del.disabled = confirm.value !== site.name; }
-    },
-  }, 'Delete this site for good');
-  confirm.addEventListener('input', () => { del.disabled = confirm.value !== site.name; });
-  body.append(h('div', { style: 'display:grid;gap:16px;max-width:620px' },
-    h('div', { class: 'card' },
-      h('h2', {}, 'Site details'),
-      h('div', { class: 'field' }, h('label', { class: 'f', for: 's-name' }, 'Name'), name),
-      h('div', { class: 'field' }, h('label', { class: 'f', for: 's-domains' }, 'Domains that may send feedback'), domains,
-        h('div', { class: 'muted small', style: 'margin-top:4px' }, 'Hostnames separated by commas; *.example.com covers subdomains. Feedback from any other website is refused. Empty means anywhere (fine while testing).')),
-      h('button', {
-        class: 'btn primary', type: 'button', id: 'save-details',
-        onclick: async () => {
-          try { const u = await api('sites/' + site.id, { method: 'PATCH', body: { name: name.value, domains: domains.value } }); domains.value = u.domains.join(', '); msg.style.color = ''; msg.textContent = 'Saved.'; }
-          catch (x) { msg.style.color = 'var(--bad)'; msg.textContent = x.message; }
-        },
-      }, 'Save details'), msg,
-      h('p', { class: 'muted small', style: 'margin:16px 0 0' }, 'Public key: ', h('code', {}, site.public_key), ' · Plan: ', site.plan)),
-    h('div', { class: 'card' },
-      h('h2', {}, paused ? 'Paused' : 'Pause this site'),
-      h('p', { class: 'muted', style: 'margin-top:0' }, paused
-        ? 'The widget is hidden and no feedback is accepted. Your inbox and integrations are untouched.'
-        : 'Hides the button for visitors and stops accepting feedback, without removing anything. You can resume at any time.'),
-      h('button', {
-        class: 'btn' + (paused ? ' primary' : ''), type: 'button', id: 'toggle-pause',
-        onclick: async () => {
-          try { await api('sites/' + site.id, { method: 'PATCH', body: { active: paused } }); toast(paused ? 'Resumed' : 'Paused'); route(); } catch (x) { toast(x.message); }
-        },
-      }, paused ? 'Resume site' : 'Pause site'),
-      h('p', { class: 'muted small', style: 'margin:12px 0 0' }, 'Changes reach visitors within about a minute, because the widget settings are cached for 60 seconds.')),
-    h('div', { class: 'card danger-zone' },
-      h('h2', {}, 'Danger zone'),
-      h('p', { class: 'muted', style: 'margin-top:0' }, 'Deleting a site removes it, all its feedback and its integrations. This cannot be undone. The embed line stops working.'),
-      h('label', { class: 'f', for: 's-confirm' }, ['Type ', h('b', {}, site.name), ' to confirm']), confirm,
-      h('div', { style: 'margin-top:12px' }, del))));
-}
-
-// integrations: webhook / Slack / Discord
-const KIND_LABEL = { webhook: 'Webhook', slack: 'Slack', discord: 'Discord' };
-const KIND_HINT = {
-  webhook: 'We POST JSON to this HTTPS URL for each new feedback, signed with a secret in the X-Feedback-Signature header (sha256 HMAC of the body).',
-  slack: 'Paste a Slack Incoming Webhook URL (https://hooks.slack.com/services/...).',
-  discord: 'Paste a Discord webhook URL (https://discord.com/api/webhooks/...).',
+// ---------- integrations
+const VERIFY_SAMPLE = "// Node.js. Reject anything that is not signed by your secret, or older than 5 minutes.\nimport { createHmac, timingSafeEqual } from 'node:crypto';\n\nfunction verify(rawBody, header, secret, toleranceSec = 300) {\n  const parts = Object.fromEntries(header.split(',').map((p) => p.trim().split('=')));\n  const t = Number(parts.t);\n  if (!t || Math.abs(Date.now() / 1000 - t) > toleranceSec) return false;   // stale or missing timestamp\n  const expected = createHmac('sha256', secret).update(t + '.' + rawBody).digest('hex');\n  const a = Buffer.from(expected), b = Buffer.from(parts.v1 || '');\n  return a.length === b.length && timingSafeEqual(a, b);\n}\n// use the raw request body (the exact bytes), not re-serialised JSON:\n// verify(rawBody, req.headers['x-feedback-signature'], process.env.FEEDBACK_WEBHOOK_SECRET)";
+const KIND = {
+  slack: { title: 'Slack', desc: 'A message in a channel for each new feedback.', hint: 'Paste a Slack Incoming Webhook URL (https://hooks.slack.com/services/...).' },
+  discord: { title: 'Discord', desc: 'A neat embed in a channel, with mentions switched off.', hint: 'Paste a Discord webhook URL (https://discord.com/api/webhooks/...).' },
+  webhook: { title: 'Webhooks', desc: 'POST JSON to your own endpoint, signed with a secret.', hint: 'An HTTPS URL. Each request carries X-Feedback-Signature: t=<unix time>,v1=<HMAC-SHA256 of "t.body">. Check it, and reject timestamps older than 5 minutes.' },
 };
 async function integrationsTab(body, site) {
-  const wrap = h('div', { style: 'display:grid;gap:14px;max-width:760px' });
-  const kind = h('select', { id: 'i-kind', 'aria-label': 'Type', style: 'width:auto' }, Object.entries(KIND_LABEL).map(([v, t]) => h('option', { value: v }, t)));
-  const url = h('input', { type: 'text', id: 'i-url', placeholder: 'https://', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'URL' });
-  const hint = h('p', { class: 'muted small', style: 'margin:8px 0 0' }, KIND_HINT.webhook);
-  const err = h('p', { class: 'err', role: 'alert', style: 'margin:8px 0 0' });
-  const secretBox = h('div');
-  kind.addEventListener('change', () => { hint.textContent = KIND_HINT[kind.value]; });
-
-  function secretCard(label, secret) {
-    secretBox.replaceChildren(h('div', { class: 'card secret', role: 'status' },
-      h('b', {}, label), h('p', { class: 'muted small', style: 'margin:4px 0 10px' }, 'Copy it now. For your security it is not shown again.'),
-      h('div', { class: 'code', id: 'secret-value' }, secret, h('button', { class: 'btn small', type: 'button', onclick: async (e) => { try { await navigator.clipboard.writeText(secret); e.target.textContent = 'Copied'; } catch { toast('Select and copy it'); } } }, 'Copy'))));
-  }
+  const wrap = h('div', { class: 'igrid' });
   const when = (iso) => new Date(iso).toLocaleString();
+  const secrets = {};
+  const secretCard = (kind, label, secret) => { secrets[kind] = h('div', { class: 'card secret', role: 'status' }, h('h3', {}, label), h('p', { class: 'muted small' }, 'Copy it now. For your security it is not shown again.'), h('div', { class: 'code', id: 'secret-value' }, secret, h('button', { class: 'btn sm', type: 'button', onclick: async (e) => { try { await navigator.clipboard.writeText(secret); e.target.textContent = 'Copied'; } catch { toast('Select and copy it'); } } }, 'Copy'))); };
 
   async function load() {
-    const { integrations } = await api(`sites/${site.id}/integrations`);
-    wrap.replaceChildren(
-      h('div', { class: 'card' },
-        h('h2', {}, 'Send new feedback somewhere'),
-        h('form', {
-          class: 'row', onsubmit: async (e) => {
-            e.preventDefault(); err.textContent = '';
-            try {
-              const r = await api(`sites/${site.id}/integrations`, { method: 'POST', body: { kind: kind.value, url: url.value } });
-              url.value = '';
-              if (r.secret) secretCard('Signing secret for the new webhook', r.secret); else secretBox.replaceChildren();
-              load();
-            } catch (x) { err.textContent = x.message; }
-          },
-        }, kind, h('span', { class: 'grow', style: 'min-width:200px' }, url), h('button', { class: 'btn primary', type: 'submit' }, 'Add')),
-        hint, err),
-      secretBox,
-      ...(integrations.length ? integrations.map((i) => h('div', { class: 'card integ' + (i.enabled ? '' : ' off'), 'data-kind': i.kind },
-        h('div', { class: 'row', style: 'justify-content:space-between' },
-          h('div', { style: 'min-width:0' }, h('b', {}, KIND_LABEL[i.kind]), ' ', h('span', { class: 'muted small', style: 'overflow-wrap:anywhere' }, i.url)),
-          h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: i.enabled, 'aria-label': 'Enabled', onchange: async (e) => { try { await api('integrations/' + i.id, { method: 'PATCH', body: { enabled: e.target.checked } }); load(); } catch (x) { toast(x.message); e.target.checked = !e.target.checked; } } }), ' ', i.enabled ? 'On' : 'Off')),
-        h('p', { class: 'small status ' + (i.last_status || 'none'), style: 'margin:10px 0' },
-          i.last_status === 'ok' ? `Last delivery ok, ${when(i.last_at)}` : i.last_status === 'failed' ? `Last delivery failed, ${when(i.last_at)}: ${i.last_error || 'error'}` : 'No deliveries yet'),
-        h('div', { class: 'row' },
-          h('button', { class: 'btn small', type: 'button', onclick: async (e) => { e.target.disabled = true; try { const r = await api(`integrations/${i.id}/test`, { method: 'POST', body: {} }); toast(r.ok ? 'Test sent' : 'Test failed: ' + r.error); } catch (x) { toast(x.message); } load(); } }, 'Send test'),
-          i.kind === 'webhook' ? h('button', { class: 'btn small', type: 'button', onclick: async () => { if (!confirm('Make a new signing secret? The old one stops working.')) return; try { const r = await api(`integrations/${i.id}/secret`, { method: 'POST', body: {} }); secretCard('New signing secret', r.secret); } catch (x) { toast(x.message); } } }, 'New secret') : null,
-          h('button', { class: 'btn small danger', type: 'button', onclick: async () => { if (!confirm('Delete this integration?')) return; try { await api('integrations/' + i.id, { method: 'DELETE' }); load(); } catch (x) { toast(x.message); } } }, 'Delete'))))
-        : [h('div', { class: 'empty' }, 'No integrations yet. Add a webhook, Slack or Discord above.')]));
+    let list;
+    try { list = (await api(`sites/${site.id}/integrations`)).integrations; } catch (x) { wrap.replaceChildren(h('div', { class: 'empty' }, illus(stateArt(x)), h('p', {}, x.message))); return; }
+    const alertOn = site.alert_email;
+    const emailCard = h('div', { class: 'icard', id: 'card-email' }, h('div', { class: 'hd' }, h('span', { class: 'lg' }, ic('mail', 'line')), h('div', { class: 't' }, h('h3', {}, 'Email alerts'), h('p', {}, `An email to ${S.me.email} for each new feedback. Reply goes straight to the visitor.`)),
+      h('label', { class: 'switch', 'data-tip': 'Email alerts' }, h('input', { type: 'checkbox', id: 'alert-toggle', checked: alertOn, 'aria-label': 'Email alerts', onchange: async (e) => { try { const r = await api('sites/' + site.id, { method: 'PATCH', body: { alert_email: e.target.checked } }); site.alert_email = r.alert_email; toast(r.alert_email ? 'Email alerts on' : 'Email alerts off'); } catch (x) { toast(x.message); e.target.checked = !e.target.checked; } } }), h('span'))));
+    const kindCard = (kind) => {
+      const k = KIND[kind], mine = list.filter((i) => i.kind === kind);
+      const url = h('input', { type: 'text', placeholder: 'https://', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${k.title} URL`, class: 'i-url' });
+      const err = h('p', { class: 'err', role: 'alert' });
+      return h('div', { class: 'icard', 'data-kind': kind, id: 'card-' + kind },
+        h('div', { class: 'hd' }, h('span', { class: 'lg' }, kind === 'webhook' ? ic('link', 'line') : brandIcon(kind)), h('div', { class: 't' }, h('h3', {}, k.title), h('p', {}, k.desc)), h('span', { class: 'status ' + (mine.some((i) => i.enabled) ? 'live' : '') }, h('i'), mine.length ? (mine.some((i) => i.enabled) ? 'Connected' : 'Off') : 'Not connected')),
+        secrets[kind] || null,
+        mine.map((i) => h('div', { class: 'integ' + (i.enabled ? '' : ' off') },
+          h('div', { class: 'u' }, h('span', {}, i.url), h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: i.enabled, 'aria-label': 'Enabled', onchange: async (e) => { try { await api('integrations/' + i.id, { method: 'PATCH', body: { enabled: e.target.checked } }); load(); } catch (x) { toast(x.message); e.target.checked = !e.target.checked; } } }), h('span'))),
+          h('div', { class: 'st ' + (i.last_status || 'none') }, h('i'), i.last_status === 'ok' ? `Last delivery ok, ${when(i.last_at)}` : i.last_status === 'failed' ? `Last delivery failed, ${when(i.last_at)}: ${i.last_error || 'error'}` : 'No deliveries yet'),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn sm', type: 'button', onclick: async (e) => { e.target.disabled = true; try { const r = await api(`integrations/${i.id}/test`, { method: 'POST', body: {} }); toast(r.ok ? 'Test sent' : 'Test failed: ' + r.error); } catch (x) { toast(x.message); } load(); } }, 'Send test'),
+            kind === 'webhook' ? h('button', { class: 'btn sm', type: 'button', onclick: async () => { if (!confirm('Make a new signing secret? The old one stops working.')) return; try { const r = await api(`integrations/${i.id}/secret`, { method: 'POST', body: {} }); secretCard(kind, 'New signing secret', r.secret); load(); } catch (x) { toast(x.message); } } }, 'New secret') : null,
+            h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { if (!confirm('Delete this integration?')) return; try { await api('integrations/' + i.id, { method: 'DELETE' }); load(); } catch (x) { toast(x.message); } } }, 'Delete')))),
+        h('form', { onsubmit: async (e) => { e.preventDefault(); err.textContent = ''; try { const r = await api(`sites/${site.id}/integrations`, { method: 'POST', body: { kind, url: url.value } }); if (r.secret) secretCard(kind, 'Signing secret for the new webhook', r.secret); load(); } catch (x) { err.textContent = x.message; } } },
+          h('div', { class: 'addrow' }, url, h('button', { class: 'btn primary sm', type: 'submit' }, mine.length ? 'Add another' : 'Connect')), h('p', { class: 'hint' }, k.hint), err),
+        kind === 'webhook' ? h('details', { class: 'verify' }, h('summary', {}, 'How to verify the signature'), h('p', { class: 'hint' }, 'The header is signed with your secret over the timestamp and the exact body, so a captured request cannot be replayed later.'), codeBlock(VERIFY_SAMPLE)) : null);
+    };
+    const soon = h('div', { class: 'icard soon', id: 'card-whatsapp' }, h('div', { class: 'hd' }, h('span', { class: 'lg' }, brandIcon('whatsapp')), h('div', { class: 't' }, h('h3', {}, 'WhatsApp'), h('p', {}, 'Alerts where your customers already are.')), h('span', { class: 'status wait' }, h('i'), 'Coming soon')));
+    wrap.replaceChildren(emailCard, kindCard('slack'), kindCard('discord'), kindCard('webhook'), soon);
   }
   body.append(wrap);
   await load();
 }
 
-// ---- routing
-async function route() {
-  const who = document.getElementById('who');
-  if (!me) {
-    try { me = await (await fetch('/api/owner/me', { credentials: 'same-origin' })).json().then((d) => (d.email ? d : null)); } catch { me = null; }
-  }
-  who.classList.toggle('hidden', !me);
-  if (!me) return signIn();
-  document.getElementById('me').textContent = me.email;
-  const m = /^#\/site\/([0-9a-f-]{36})(?:\/(widget|integrations|settings))?$/.exec(location.hash);
-  try { m ? await siteView(m[1], m[2] || 'inbox') : await sitesView(); }
-  catch (x) { if (x.message !== 'signed out') root.replaceChildren(h('div', { class: 'empty' }, x.message, h('p', {}, h('a', { href: '#/' }, 'Back to your sites')))); }
+// ---------- settings
+function settingsTab(body, site) {
+  const name = h('input', { type: 'text', id: 's-name', maxlength: 60, value: site.name });
+  const domains = h('input', { type: 'text', id: 's-domains', value: site.domains.join(', '), placeholder: 'example.com, *.example.com' });
+  const msg = h('p', { class: 'small', role: 'status', style: { margin: '10px 0 0' } });
+  const paused = site.active === false;
+  const confirmIn = h('input', { type: 'text', id: 's-confirm', autocomplete: 'off', placeholder: site.name, 'aria-label': 'Type the site name to confirm' });
+  const del = h('button', { class: 'btn danger', type: 'button', id: 'delete-site', disabled: true, onclick: async () => { del.disabled = true; try { await api('sites/' + site.id, { method: 'DELETE', body: { confirm: confirmIn.value } }); toast('Site deleted'); S.sites = S.sites.filter((s) => s.id !== site.id); location.hash = '#/'; } catch (x) { toast(x.message); del.disabled = confirmIn.value !== site.name; } } }, 'Delete this site for good');
+  confirmIn.addEventListener('input', () => { del.disabled = confirmIn.value !== site.name; });
+  body.append(h('div', { class: 'settings' },
+    h('div', { class: 'card' }, h('h3', {}, 'Site details'),
+      h('div', { class: 'field', style: { marginTop: '16px' } }, h('label', { class: 'f', for: 's-name' }, 'Name'), name),
+      h('div', { class: 'field' }, h('label', { class: 'f', for: 's-domains' }, 'Domains that may send feedback'), domains, h('div', { class: 'hint' }, 'Hostnames separated by commas; *.example.com covers subdomains. Feedback from any other website is refused. Empty means anywhere (fine while testing).')),
+      h('button', { class: 'btn primary', type: 'button', id: 'save-details', onclick: async () => { try { const u = await api('sites/' + site.id, { method: 'PATCH', body: { name: name.value, domains: domains.value } }); domains.value = u.domains.join(', '); msg.style.color = ''; msg.textContent = 'Saved.'; loadSites(); } catch (x) { msg.style.color = 'var(--bad)'; msg.textContent = x.message; } } }, 'Save details'), msg,
+      h('p', { class: 'muted small', style: { margin: '16px 0 0' } }, 'Public key: ', h('code', {}, site.public_key), ' · Plan: ', site.plan)),
+    h('div', { class: 'card' }, h('h3', {}, paused ? 'Paused' : 'Pause this site'),
+      h('p', { class: 'muted', style: { margin: '6px 0 16px' } }, paused ? 'The widget is hidden and no feedback is accepted. Your inbox and integrations are untouched.' : 'Hides the button for visitors and stops accepting feedback, without removing anything. You can resume at any time.'),
+      h('button', { class: 'btn' + (paused ? ' primary' : ''), type: 'button', id: 'toggle-pause', onclick: async () => { try { await api('sites/' + site.id, { method: 'PATCH', body: { active: paused } }); toast(paused ? 'Resumed' : 'Paused'); route(); } catch (x) { toast(x.message); } } }, paused ? 'Resume site' : 'Pause site'),
+      h('p', { class: 'hint' }, 'Changes reach visitors within about a minute, because widget settings are cached for 60 seconds.')),
+    h('div', { class: 'card danger-zone' }, h('h3', {}, 'Danger zone'),
+      h('p', { class: 'muted', style: { margin: '6px 0 16px' } }, 'Deleting a site removes it, all its feedback and its integrations. This cannot be undone. The embed line stops working.'),
+      h('label', { class: 'f', for: 's-confirm' }, ['Type ', h('b', {}, site.name), ' to confirm']), confirmIn, h('div', { style: { marginTop: '12px' } }, del))));
 }
-document.getElementById('logout').addEventListener('click', async () => {
-  await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-  me = null; location.hash = ''; route();
-});
+
+// ---------- routing
+async function route() {
+  nav();
+  if (!S.me) {
+    try { const d = await (await fetch('/api/owner/me', { credentials: 'same-origin' })).json(); S.me = d.email ? d : null; } catch { S.me = null; }
+  }
+  if (!S.me) return signIn();
+  const hash = location.hash;
+  try {
+    const m = /^#\/site\/([0-9a-f-]{36})(?:\/(widget|integrations|settings))?$/.exec(hash);
+    if (m) await siteView(m[1], m[2] || '');
+    else if (hash === '#/new') await overview(true);
+    else await overview();
+  } catch (x) {
+    if (x.message === 'signed out') return;
+    $app.replaceChildren(h('div', { class: 'center' }, illus(stateArt(x), 240), h('h1', {}, stateTitle(x) + '. ', h('span', { class: 'rest' }, x.message)), h('p', { style: { marginTop: '24px' } }, h('button', { class: 'btn primary', type: 'button', onclick: () => route() }, 'Try again'), ' ', h('a', { class: 'btn', href: '#/' }, 'Back to your sites'))));
+  }
+}
 addEventListener('hashchange', route);
 route();

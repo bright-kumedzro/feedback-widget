@@ -1,16 +1,20 @@
 /* Public submit: POST /api/w/:key/feedback. Called from any site; the site's own allow-list of domains is the check.
    The widget sends text/plain (a "simple" request, so no CORS preflight on slow connections); JSON is accepted too.
    Answers 204 on success. Abuse controls, cheapest first: origin, honeypot, form-open time, field limits, then rate
-   limits (per site+visitor/hour, per site/day) and the plan's monthly cap (429 {error:'cap'}). */
+   limits (per site+visitor/hour, per site/day) and the plan's monthly cap (429 {error:'cap'}).
+   TODO before public sign-up opens: the site key is public and Origin is spoofable, so add BotID or Cloudflare Turnstile
+   here. Until then the per-hour caps on alert emails and integrations (notify) limit what a flood can cost an owner. */
 import { db } from '../../../lib/db.js';
 import { json, readBody, clean, hit, ipHash, saltedHash, APP_URL } from '../../../lib/http.js';
 import { sendMail } from '../../../lib/mail.js';
 import { alertEmail } from '../../../lib/emails.js';
 import { deliverAll } from '../../../lib/deliver.js';
-import { hostAllowed, originHost, planOf, monthKey, KEY } from '../../../lib/site.js';
+import { background } from '../../../lib/bg.js';
+import { hostAllowed, originHost, planOf, monthKey, pageUrl, KEY } from '../../../lib/site.js';
 
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/;
-const PER_VISITOR_HOUR = 10;
+const PER_VISITOR_HOUR = 10;                  // per site and visitor bucket (IPv4 address or IPv6 /64)
+const ALERTS_PER_SITE_HOUR = 10, HOOKS_PER_SITE_HOUR = 30, ALERTS_GLOBAL_HOUR = 300;   // see notify()
 
 function cors(res, origin) {
   res.setHeader('Vary', 'Origin');
@@ -20,10 +24,6 @@ function cors(res, origin) {
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Access-Control-Max-Age', '86400');
   }
-}
-
-function pageUrl(s) {
-  try { const u = new URL(String(s)); if (!/^https?:$/.test(u.protocol)) return ''; return (u.origin + u.pathname).slice(0, 500); } catch { return ''; }   // never the query or hash
 }
 
 export default async function handler(req, res) {
@@ -80,16 +80,24 @@ export default async function handler(req, res) {
       VALUES (${site.id}, ${rating}, ${message}, ${email}, ${row.page}, ${row.browser}, ${row.os}, ${row.device}, ${row.viewport}, ${row.lang}, date_trunc('milliseconds', now()))
       RETURNING id, rating, message, email, page_url, browser, os, device, viewport, lang, created_at`;
 
-    // email alert and integrations run side by side; neither can fail the submission
-    await Promise.allSettled([
-      site.alert_email ? alert(q, site, { rating, message, email, ...row, id: f.id }).catch((e) => console.error('alert error', e?.message)) : null,
-      deliverAll(q, site, f),
-    ]);
+    // email alert and integrations run side by side after the response (waitUntil on Vercel); neither can fail the submission
+    await background(() => notify(q, site, f, { rating, message, email, ...row, id: f.id }), 'notify');
     return res.status(204).end();
   } catch (e) {
     console.error('submit error', e?.code || e?.message);
     return json(res, 503, { error: 'unavailable' });
   }
+}
+
+/* Stored feedback is always kept; only the pushes are capped, so a flood can't fill an owner's inbox or burn the shared Resend
+   quota: alert emails 10/h per site and 300/h overall, integrations 30/h per site. */
+async function notify(q, site, f, alertFields) {
+  const withinCap = async (key, limit) => (await hit(q, key, 3600)) <= limit;
+  await Promise.allSettled([
+    site.alert_email && (await withinCap(`am:${site.id}`, ALERTS_PER_SITE_HOUR)) && (await withinCap('ag:all', ALERTS_GLOBAL_HOUR))
+      ? alert(q, site, alertFields).catch((e) => console.error('alert error', e?.message)) : null,
+    (await withinCap(`im:${site.id}`, HOOKS_PER_SITE_HOUR)) ? deliverAll(q, site, f) : null,
+  ]);
 }
 
 async function alert(q, site, f) {

@@ -2,41 +2,138 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Feedback: one line, a button, an inbox</title>
-  <meta name="description" content="Paste one line on your site. Visitors get a small feedback button; you get an inbox and an email for every message. Tiny and fast, built for slow connections.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Feedback by Bright Kumedzro</title>
+  <meta name="description" content="One line adds a small feedback button to your site. Every message lands in an inbox with the page and device attached, and in Slack, Discord or email. Under 5 KB, built for slow connections.">
+  <meta name="theme-color" content="#0c0c0c">
+  <link rel="canonical" href="https://feedback.brightkumedzro.com/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/app/ui.css">
-  <style>
-    .hero { padding: 72px 0 40px; max-width: 720px; }
-    .hero h1 { font-size: clamp(34px, 6vw, 56px); line-height: 1.05; letter-spacing: -.03em; margin-bottom: 16px; }
-    .hero p { font-size: 18px; color: var(--soft); max-width: 560px; margin: 0 0 24px; }
-    .three { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin: 40px 0; }
-    .three b { display: block; margin-bottom: 4px; }
-    .three p { margin: 0; color: var(--soft); font-size: 14px; }
-    footer { border-top: 1px solid var(--line); padding: 24px 0 60px; color: var(--faint); font-size: 13px; }
-  </style>
+  <link rel="stylesheet" href="/app/landing.css">
 </head>
 <body>
-  <header class="top"><div class="wrap">
-    <a class="brand" href="/"><i>&#9993;</i> Feedback</a>
-    <a class="btn small" href="/app">Sign in</a>
+  <header class="nav"><div class="wrap">
+    <a class="lockup" href="/" aria-label="Feedback by Bright Kumedzro">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0c0c0c" stroke="#2e2e2e"/><rect x="5.5" y="6.5" width="21" height="15" rx="5.5" fill="#f1f1ef"/><path fill="#33adff" d="M9 20h6.5L10.4 26.2a.9.9 0 0 1-1.6-.5z"/><circle cx="11.5" cy="14" r="1.7" fill="#0c0c0c"/><circle cx="16" cy="14" r="1.7" fill="#0c0c0c"/><circle cx="20.5" cy="14" r="1.7" fill="#0c0c0c"/></svg>
+      <span><b>Feedback</b><small>by Bright Kumedzro</small></span>
+    </a>
+    <nav aria-label="Page"><a href="#how">How it works</a><a href="#features">Features</a><a href="#inuse">In use</a><a class="btn sm" href="/app">Sign in</a></nav>
   </div></header>
-  <main class="wrap">
-    <section class="hero">
-      <h1>Hear from the people using your site.</h1>
-      <p>Paste one line. A small button appears on your site, visitors rate and write, and you read it all in one inbox with an email for each message. Under 5 KB, so it loads fast on any connection.</p>
-      <div class="row"><a class="btn primary" href="/app">Sign in</a><span class="muted small">Try it now: the button at the bottom right of this page is the real widget.</span></div>
-      <div class="code" style="margin-top:28px">&lt;script src="https://feedback.brightkumedzro.com/w.js" data-site="YOUR_KEY" async&gt;&lt;/script&gt;</div>
+
+  <main>
+    <section class="hero wrap">
+      <p class="eyebrow">Early access</p>
+      <h1>Hear from the people using your site. <span class="rest">One line adds a button, and every message lands in an inbox with the page and device attached.</span></h1>
+      <div class="actions"><a class="btn primary" href="/app">Sign in</a><a class="btn" href="#how">See how it works</a></div>
+      <p class="tryit" aria-hidden="true"><span class="hand">Try it, it's live</span></p>
+
+      <div class="demo" id="demo" aria-label="Animated demo: a visitor sends feedback, and it appears in the inbox and in Slack.">
+        <div class="browser">
+          <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><div class="url">kofiskente.com</div></div>
+          <div class="page">
+            <div class="brand">Kofi's Kente <span><i>Shop</i><i>Stories</i><i>Cart</i></span></div>
+            <div class="hero-blk"></div>
+            <div class="cards"><div class="pc"><i></i><b>Kente stole</b><small>GH₵ 450</small></div><div class="pc"><i></i><b>Adinkra tote</b><small>GH₵ 120</small></div><div class="pc"><i></i><b>Bonwire cap</b><small>GH₵ 85</small></div></div>
+            <div class="fp" id="d-panel" aria-hidden="true">
+              <div class="form">
+                <h4>Send feedback</h4>
+                <div class="faces" id="d-faces"><span>😠</span><span>🙁</span><span>😐</span><span>🙂</span><span>😍</span></div>
+                <div class="wd" id="d-word"></div>
+                <div class="ta" id="d-text"><span id="d-typed"></span></div>
+                <div class="go dim" id="d-send">Send</div>
+              </div>
+              <div class="thanks"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l8 8 14-16"/></svg><b>Thanks!</b><p>It is on its way to the team.</p></div>
+            </div>
+            <div class="fl" id="d-launch"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.7 7L3 21l2-5.3A8 8 0 1 1 21 12z"/></svg>Feedback</div>
+            <svg class="cursor" id="d-cursor" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 2l13 7-5.5 1.6L8 16z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
+        <div class="side">
+          <div class="dcard inb"><div class="hd"><b>Inbox · Kofi's Kente Shop</b><span>1 new</span></div>
+            <div class="mrow"><span class="face" style="--c:#33adff">😍</span><div><p>Love the kente stole. Checkout was slow on MTN data though.</p><small>/shop/kente-stole · Android · Chrome · just now</small></div></div></div>
+          <div class="dcard nt"><div class="app"><svg viewBox="0 0 24 24"><path d="M5.04 15.16a2.53 2.53 0 0 1-2.52 2.53A2.53 2.53 0 0 1 0 15.16a2.53 2.53 0 0 1 2.52-2.52h2.52zm1.27 0a2.53 2.53 0 0 1 2.52-2.52 2.53 2.53 0 0 1 2.53 2.52v6.32A2.53 2.53 0 0 1 8.83 24a2.53 2.53 0 0 1-2.52-2.52zM8.83 5.04a2.53 2.53 0 0 1-2.52-2.52A2.53 2.53 0 0 1 8.83 0a2.53 2.53 0 0 1 2.53 2.52v2.52zm0 1.27a2.53 2.53 0 0 1 2.53 2.52 2.53 2.53 0 0 1-2.53 2.53H2.52A2.53 2.53 0 0 1 0 8.83a2.53 2.53 0 0 1 2.52-2.52zM18.96 8.83a2.53 2.53 0 0 1 2.52-2.52A2.53 2.53 0 0 1 24 8.83a2.53 2.53 0 0 1-2.52 2.53h-2.52zm-1.27 0a2.53 2.53 0 0 1-2.52 2.53 2.53 2.53 0 0 1-2.53-2.53V2.52A2.53 2.53 0 0 1 15.17 0a2.53 2.53 0 0 1 2.52 2.52zM15.17 18.96a2.53 2.53 0 0 1 2.52 2.52A2.53 2.53 0 0 1 15.17 24a2.53 2.53 0 0 1-2.53-2.52v-2.52zm0-1.27a2.53 2.53 0 0 1-2.53-2.52 2.53 2.53 0 0 1 2.53-2.53h6.31A2.53 2.53 0 0 1 24 15.17a2.53 2.53 0 0 1-2.52 2.52z"/></svg>#feedback <span class="muted" style="font-weight:500">now</span></div>
+            <p><b>😍 Love it</b> · Kofi's Kente Shop<br>Love the kente stole. Checkout was slow on MTN data though.</p></div>
+          <div class="dcard ml"><div class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg>Email · New feedback on Kofi's Kente Shop</div>
+            <p>Hit Reply and your answer goes straight to ama@example.com.</p></div>
+        </div>
+      </div>
+      <p class="demo-cap">An animated walkthrough of the real product. Hover to pause.</p>
     </section>
-    <section class="three">
-      <div class="card"><b>Made to be tiny</b><p>One small script, no tracking, no cookies. It never reads your page.</p></div>
-      <div class="card"><b>Looks like your brand</b><p>Pick the colour, font, corner and wording, and see it live while you do.</p></div>
-      <div class="card"><b>Knows the context</b><p>Every message arrives with the page, device, browser and screen size attached.</p></div>
-    </section>
+
+    <section class="section" id="how"><div class="wrap">
+      <p class="eyebrow">How it works</p>
+      <h2>Three steps, and the first takes a minute. <span class="rest">No account on your visitors' side, nothing to install.</span></h2>
+      
+      <div class="steps">
+        <article class="step"><span class="num">01</span><h3>Paste one line</h3><p>Add the script before the closing body tag. It works on any site: plain HTML, Next.js, WordPress, Shopify, Webflow.</p>
+          <div class="ill"><div class="code"><span class="k">&lt;script</span> src="https://feedback.brightkumedzro.com/w.js" data-site="<span class="k">KEY</span>" async<span class="k">&gt;&lt;/script&gt;</span></div><div class="chips"><span>HTML</span><span>Next.js</span><span>WordPress</span><span>Shopify</span><span>Webflow</span></div></div></article>
+        <article class="step"><span class="num">02</span><h3>Make it yours</h3><p>Pick your colour, font, corner and wording, and watch a live preview change as you go. Text colour adjusts itself for contrast.</p>
+          <div class="ill"><div class="sw"><i style="background:#33adff" class="on"></i><i style="background:#7c3aed"></i><i style="background:#16a34a"></i><i style="background:#f59e0b"></i><i style="background:#ef4444"></i><i style="background:#f4f4f5"></i></div>
+            <div class="pills"><b style="background:#33adff">Feedback</b><b style="background:#7c3aed;color:#fff">Tell us</b><b style="background:#16a34a;color:#fff">Help us improve</b></div>
+            <div class="spec"><span style="font-family:Georgia,serif">Aa</span><span style="font-weight:800">Aa</span><span style="font-family:ui-monospace,monospace;font-size:28px">Aa</span><small>any Google Font</small></div></div></article>
+        <article class="step"><span class="num">03</span><h3>Read and reply</h3><p>Messages arrive newest first with the page and device. Hit reply when they left an email, mark done, and move on.</p>
+          <div class="ill"><div class="mini">
+            <div class="r hot"><span class="face" style="--c:#33adff">😍</span><span>Love the colours, but checkout is slow</span><div class="acts"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v3"/></svg></div></div>
+            <div class="r"><span class="face" style="--c:#fbbf24">🙁</span><span>The size guide is hard to find</span><em>2h</em></div>
+            <div class="r"><span class="face" style="--c:#4ade80">🙂</span><span>Easy to order, thanks</span><em>Yesterday</em></div></div></div></article>
+      </div>
+    </div></section>
+
+    <section class="section" id="features"><div class="wrap">
+      <p class="eyebrow">Why it feels different</p>
+      <h2>Small on purpose. <span class="rest">Built for people on slow connections, in a hurry, on cheap phones.</span></h2>
+      
+      <div class="feats">
+        <div class="feat w3"><div class="big">&lt; 5 KB<span class="rest"> gzipped</span></div><h3>Tiny, with no cookies</h3><p>One script, one config request, one request to send. It never reads your page, never sets a cookie and never blocks rendering.</p></div>
+        <div class="feat w3"><h3>Context attached, automatically</h3><p>Every message arrives with where it came from, so you can reproduce what they saw.</p>
+          <div class="ctx"><span><i>Page</i>/shop/kente-stole</span><span><i>Device</i>Android phone</span><span><i>Browser</i>Chrome 120</span><span><i>Screen</i>390×844</span><span><i>Language</i>en-GH</span></div></div>
+        <div class="feat w4"><h3>Goes where your team already looks</h3><p>An inbox in the dashboard, an email for each message, and a ping in Slack or Discord. Webhooks for everything else.</p>
+          <div class="logos">
+            <span class="logo"><svg class="line" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg>Email</span>
+            <span class="logo"><svg viewBox="0 0 24 24"><path d="M5.04 15.16a2.53 2.53 0 0 1-2.52 2.53A2.53 2.53 0 0 1 0 15.16a2.53 2.53 0 0 1 2.52-2.52h2.52zm1.27 0a2.53 2.53 0 0 1 2.52-2.52 2.53 2.53 0 0 1 2.53 2.52v6.32A2.53 2.53 0 0 1 8.83 24a2.53 2.53 0 0 1-2.52-2.52zM8.83 5.04a2.53 2.53 0 0 1-2.52-2.52A2.53 2.53 0 0 1 8.83 0a2.53 2.53 0 0 1 2.53 2.52v2.52zm0 1.27a2.53 2.53 0 0 1 2.53 2.52 2.53 2.53 0 0 1-2.53 2.53H2.52A2.53 2.53 0 0 1 0 8.83a2.53 2.53 0 0 1 2.52-2.52zM18.96 8.83a2.53 2.53 0 0 1 2.52-2.52A2.53 2.53 0 0 1 24 8.83a2.53 2.53 0 0 1-2.52 2.53h-2.52zm-1.27 0a2.53 2.53 0 0 1-2.52 2.53 2.53 2.53 0 0 1-2.53-2.53V2.52A2.53 2.53 0 0 1 15.17 0a2.53 2.53 0 0 1 2.52 2.52zM15.17 18.96a2.53 2.53 0 0 1 2.52 2.52A2.53 2.53 0 0 1 15.17 24a2.53 2.53 0 0 1-2.53-2.52v-2.52zm0-1.27a2.53 2.53 0 0 1-2.53-2.52 2.53 2.53 0 0 1 2.53-2.53h6.31A2.53 2.53 0 0 1 24 15.17a2.53 2.53 0 0 1-2.52 2.52z"/></svg>Slack</span>
+            <span class="logo"><svg viewBox="0 0 24 24"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg>Discord</span>
+            <span class="logo"><svg class="line" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></svg>Webhooks</span>
+            <span class="logo dim"><svg viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>WhatsApp <span class="soon">soon</span></span>
+          </div></div>
+        <div class="feat w2"><h3>Built for slow connections</h3><p>Loads async, ships no fonts unless you choose one, and sends the message in a single request.</p>
+          <div class="wf"><div>w.js<i style="width:18%"></i></div><div>config<i style="width:8%"></i></div><div>send<i style="width:6%"></i></div></div></div>
+        <div class="feat w3"><h3>On-brand, down to the corner radius</h3><p>Colour, font, wording, icon, position and light or dark panel, all from the dashboard. No redeploy: your visitors see it within a minute.</p></div>
+        <div class="feat w3"><h3>Private by design</h3><p>No cookies, no tracking, and visitors' IP addresses are never stored. The page URL is saved without its query string, so tokens in links never leak into your inbox.</p></div>
+      </div>
+    </div></section>
+
+    <section class="section" id="inuse"><div class="wrap">
+      <p class="eyebrow">In use on</p>
+      <h2>Already collecting feedback on Bright's own products.</h2>
+      
+      <div class="inuse">
+        <a href="https://fonts.brightkumedzro.com" style="--c:#33adff"><i></i>Ŋlɔ <span>make your own font</span></a>
+        <a href="https://skills.brightkumedzro.com" style="--c:#5cc976"><i></i>AI Skills <span>skills for Claude</span></a>
+        <a href="https://reveal.brightkumedzro.com" style="--c:#a78bfa"><i></i>Reveal <span>scroll effects</span></a>
+        <a href="https://ragebait.brightkumedzro.com" style="--c:#fbbf24"><i></i>Ragebait <span>a troll platformer</span></a>
+      </div>
+    </div></section>
+
+    <section class="section"><div class="wrap">
+      <div class="early">
+        <span class="hand">no pricing yet</span>
+        <p class="eyebrow" style="margin:0">Early access</p>
+        <h2>Free while it's young. <span class="rest">Sign-up is by invitation for now; a few sites are testing it. Sign in if you've been added, or say hello and I'll add you.</span></h2>
+        <div class="actions" style="justify-content:flex-start"><a class="btn primary" href="/app">Sign in</a><a class="btn blue" href="https://www.brightkumedzro.com/contact">Say hello</a></div>
+      </div>
+    </div></section>
+    <div class="gap"></div>
   </main>
-  <footer><div class="wrap">Feedback by Bright Kumedzro. Early access for a few sites; sign-up opens later.</div></footer>
+
+  <footer class="site-foot">
+    <a class="me" href="https://www.brightkumedzro.com"><img src="/email-mark.png" alt="" width="34" height="34"><span><b>Bright Kumedzro</b><span>Product designer &amp; manager</span></span></a>
+    <nav aria-label="Bright Kumedzro's site"><a href="https://www.brightkumedzro.com">Work</a><a href="https://www.brightkumedzro.com/about">About</a><a href="https://www.brightkumedzro.com/playground">Playground</a><a class="talk" href="https://www.brightkumedzro.com/contact"><i></i>Let's talk</a></nav>
+    <p class="where">Accra, Ghana · 2026 · <a href="https://storyset.com" target="_blank" rel="noopener" style="color:var(--faint);text-decoration:none">Illustrations by Storyset</a></p>
+  </footer>
+
+  <script src="/app/landing.js"></script>
   <script src="/w.js" data-site="demo" async></script>
 </body>
 </html>

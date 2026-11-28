@@ -5,20 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0c0c0c">
   <title>Sign in to Feedback</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/app/ui.css">
+  <link rel="stylesheet" href="/app/dash.css">
 </head>
 <body>
-  <header class="top"><div class="wrap"><a class="brand" href="/"><i>&#9993;</i> Feedback</a></div></header>
-  <main class="wrap">
-    <div class="center">
-      <h1>Ready to sign in?</h1>
-      <p class="muted">Press the button to finish signing in on this device.</p>
-      <p><button class="btn primary" id="go" type="button">Sign in</button></p>
-      <p class="err" id="err" role="alert"></p>
-    </div>
+  <main class="center">
+    <a class="lockup" href="/" aria-label="Feedback by Bright Kumedzro">
+      <svg viewBox="0 0 32 32" aria-hidden="true" width="28" height="28"><rect width="32" height="32" rx="9" fill="#0c0c0c" stroke="#2e2e2e"/><rect x="5.5" y="6.5" width="21" height="15" rx="5.5" fill="#f1f1ef"/><path fill="#33adff" d="M9 20h6.5L10.4 26.2a.9.9 0 0 1-1.6-.5z"/><circle cx="11.5" cy="14" r="1.7" fill="#0c0c0c"/><circle cx="16" cy="14" r="1.7" fill="#0c0c0c"/><circle cx="20.5" cy="14" r="1.7" fill="#0c0c0c"/></svg>
+      <span><b>Feedback</b><small>by Bright Kumedzro</small></span>
+    </a>
+    <h1>Ready to sign in? <span class="rest">Press the button to finish signing in on this device.</span></h1>
+    <p id="who" style="margin-top:20px" role="status"></p>
+    <p style="margin-top:20px"><button class="btn primary" id="go" type="button" disabled>Sign in</button></p>
+    <p class="err" id="err" role="alert"></p>
   </main>
   <script src="/app/signin.js"></script>
 </body>

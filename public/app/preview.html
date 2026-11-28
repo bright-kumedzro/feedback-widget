@@ -5,15 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>Widget preview</title>
-  <style>
-    body { margin: 0; min-height: 100vh; font: 14px/1.5 system-ui, sans-serif; color: #3f3f46; background: linear-gradient(#f4f4f5, #e4e4e7); }
-    .fake { padding: 24px; max-width: 520px; }
-    .fake i { display: block; height: 12px; border-radius: 6px; background: #d4d4d8; margin: 0 0 12px; }
-    .fake i:nth-child(1) { width: 40%; height: 22px; } .fake i:nth-child(3) { width: 85%; } .fake i:nth-child(4) { width: 70%; }
-  </style>
+  <link rel="stylesheet" href="/app/preview.css">
 </head>
 <body>
-  <div class="fake"><i></i><i></i><i></i><i></i><i></i></div>
+  <!-- A static mock website: no user-supplied HTML ever lands here. The real widget is loaded by preview.js. -->
+  <div class="site">
+    <div class="nav"><b>Kofi's Kente</b><span>Shop</span><span>Stories</span><span>Cart</span></div>
+    <div class="hero"><h1>Kente, woven for you</h1><p>Handmade stoles, totes and caps from Bonwire.</p><i></i></div>
+    <div class="cards"><div><u></u><b>Kente stole</b><small>GH₵ 450</small></div><div><u></u><b>Adinkra tote</b><small>GH₵ 120</small></div><div><u></u><b>Bonwire cap</b><small>GH₵ 85</small></div></div>
+    <p class="lines"><i></i><i></i><i></i></p>
+  </div>
   <script src="/app/preview.js"></script>
 </body>
 </html>

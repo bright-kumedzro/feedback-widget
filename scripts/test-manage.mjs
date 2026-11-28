@@ -5,6 +5,7 @@ import { createHmac } from 'node:crypto';
 process.env.APP_URL = 'https://feedback.test';
 process.env.SESSION_SECRET = 'test-secret-test-secret-1234';
 delete process.env.ALLOWED_OWNERS;
+process.env.SIGNUP = 'open';
 delete process.env.FEEDBACK_ALLOW_LOCAL;
 
 const { memSql } = await import('./lib/pg.mjs');
@@ -45,10 +46,10 @@ async function signIn(email) {
   await call(auth, { method: 'POST', url: '/api/auth/request', query: { action: 'request' }, headers: { ...J, 'x-real-ip': '10.50.0.' + ++ipn }, body: { email } });
   const token = /token=([\w-]+)/.exec(mails.at(-1).text)[1];
   const v = await call(auth, { method: 'POST', url: '/api/auth/verify', query: { action: 'verify' }, headers: J, body: { token } });
-  return /fb_session=([^;]+)/.exec(v.headers['set-cookie'])[1];
+  return /__Host-fb_session=([^;]+)/.exec(v.headers['set-cookie'])[1];
 }
 const api = (cookie, path, { method = 'GET', body, headers = {} } = {}) =>
-  call(owner, { method, url: '/api/owner/' + path, headers: { cookie: 'fb_session=' + cookie, ...(method !== 'GET' ? J : {}), ...headers }, body });
+  call(owner, { method, url: '/api/owner/' + path, headers: { cookie: '__Host-fb_session=' + cookie, ...(method !== 'GET' ? J : {}), ...headers }, body });
 const send = (site, body = {}, headers = {}) => call(submit, {
   method: 'POST', url: `/api/w/${site.public_key}/feedback`, query: { key: site.public_key },
   headers: { 'content-type': 'text/plain', origin: 'https://shop.example.com', 'x-real-ip': '9.9.' + ++ipn % 250 + '.' + (ipn >> 8), ...headers },
@@ -56,6 +57,7 @@ const send = (site, body = {}, headers = {}) => call(submit, {
 });
 const A = await signIn('alice@example.com'), B = await signIn('bob@example.com');
 const mk = async (c, name, domains = []) => (await api(c, 'sites', { method: 'POST', body: { name, domains } })).json;
+const verifySig = (secret, header, body) => { const p = Object.fromEntries(header.split(',').map((x) => x.split('='))); return p.v1 === createHmac('sha256', secret).update(p.t + '.' + body).digest('hex'); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 console.log('\n-- site management');
@@ -96,15 +98,15 @@ ok((await q`SELECT 1 FROM sites WHERE id = ${SB.id}`).length + (await q`SELECT 1
 ok((await call(config, { url: `/api/w/${SB.public_key}`, query: { key: SB.public_key } })).code === 404, 'the public key stops working');
 
 // older database: no "active" column, no integrations table -> upgraded on next use
-await q`ALTER TABLE sites DROP COLUMN active`; await q`DROP TABLE integrations`;
+await q`ALTER TABLE sites DROP COLUMN active`; await q`ALTER TABLE sites DROP COLUMN last_config_at`; await q`DROP TABLE integrations`;
 __setSql(sql);
 await db();
 ok((await q`SELECT active FROM sites LIMIT 1`).length >= 0 && (await q`SELECT count(*)::int n FROM integrations`)[0].n === 0, 'migration upgrades an existing database (adds sites.active and integrations)');
 
 // path routing under Vercel's rewrite (?__path=) and without it
-ok((await call(owner, { url: '/api/owner?__path=sites', headers: { cookie: 'fb_session=' + A }, query: { __path: 'sites' } })).json.sites.length === 1, 'rewrite form: /api/owner?__path=sites');
-ok((await call(owner, { url: `/api/owner?__path=sites%2F${S.id}%2Ffeedback&status=new`, headers: { cookie: 'fb_session=' + A }, query: { __path: `sites/${S.id}/feedback`, status: 'new' } })).json.items.length === 1, 'rewrite form: nested path and filters come from req.query');
-ok((await call(owner, { url: '/api/owner', headers: { cookie: 'fb_session=' + A }, query: { __path: ['sites', S.id] } })).json.id === S.id, 'rewrite form: array path');
+ok((await call(owner, { url: '/api/owner?__path=sites', headers: { cookie: '__Host-fb_session=' + A }, query: { __path: 'sites' } })).json.sites.length === 1, 'rewrite form: /api/owner?__path=sites');
+ok((await call(owner, { url: `/api/owner?__path=sites%2F${S.id}%2Ffeedback&status=new`, headers: { cookie: '__Host-fb_session=' + A }, query: { __path: `sites/${S.id}/feedback`, status: 'new' } })).json.items.length === 1, 'rewrite form: nested path and filters come from req.query');
+ok((await call(owner, { url: '/api/owner', headers: { cookie: '__Host-fb_session=' + A }, query: { __path: ['sites', S.id] } })).json.id === S.id, 'rewrite form: array path');
 
 console.log('\n-- SSRF rules');
 const rej = (u, kind) => { const x = ssrf.checkUrl(u, kind); return !x.ok; };
@@ -167,12 +169,12 @@ ok(act.type === 'actions' && act.elements[0].url === `https://feedback.test/app#
 ok(JSON.parse(dl.slackBody(site, { ...sampleF, message: 'x'.repeat(6000) })).blocks[1].text.text.length <= 3000, 'Slack: long messages fit the 3000-char block limit');
 const dc = JSON.parse(dl.discordBody({ id: S2.id, name: 'Shop' }, { ...sampleF, message: '@everyone @here <@123456> hello' }));
 ok(JSON.stringify(dc.allowed_mentions) === '{"parse":[]}', 'Discord: allowed_mentions {parse: []} so nothing can ping');
-ok(dc.embeds[0].title === 'Shop' && dc.embeds[0].description.includes('@everyone') && dc.embeds[0].fields.map((f) => f.name).join() === 'Rating,Page,Device,Email', 'Discord: embed title = site, description = message, fields Rating/Page/Device/Email');
+ok(dc.embeds[0].title === 'Shop' && dc.embeds[0].description.includes('@everyone') && dc.embeds[0].description.includes('\\<@123456\\>') && dc.embeds[0].fields.map((f) => f.name).join() === 'Rating,Page,Device,Email', 'Discord: embed title = site, description = message, fields Rating/Page/Device/Email');
 const dcl = JSON.parse(dl.discordBody({ id: 'x', name: 'N'.repeat(400) }, { ...sampleF, message: 'm'.repeat(9000), page_url: 'p'.repeat(3000), email: 'e'.repeat(3000) }));
 ok(dcl.embeds[0].title.length <= 256 && dcl.embeds[0].description.length <= 4096 && dcl.embeds[0].fields.every((f) => f.value.length <= 1024 && f.name.length <= 256), 'Discord: truncated to title 256 / description 4096 / field 1024');
 const wb = JSON.parse(dl.webhookBody('feedback.created', site, sampleF));
 ok(Object.keys(wb).join() === 'event,site,feedback' && Object.keys(wb.feedback).join() === 'id,rating,message,email,page_url,browser,os,device,viewport,lang,created_at' && wb.site.id === S2.id && wb.feedback.created_at === '2026-11-28T10:00:00.000Z', 'webhook: body shape {event, site{id,name}, feedback{...}}');
-ok(dl.sign('k', 'abc') === 'sha256=' + createHmac('sha256', 'k').update('abc').digest('hex'), 'webhook: signature is sha256= HMAC of the raw body');
+ok(dl.sign('k', 'abc', 1700000000) === 't=1700000000,v1=' + createHmac('sha256', 'k').update('1700000000.abc').digest('hex'), 'webhook: signature is t=<unix>,v1=<HMAC of "t.body">');
 
 console.log('\n-- Slack / Discord end to end (mocked transport, exact request bodies)');
 const calls = [];
@@ -187,7 +189,7 @@ ok((await send(SD, { message: '@everyone <!channel> hi & bye' })).code === 204, 
 const cs = calls.find((x) => x.url.startsWith('https://hooks.slack.com')), cd = calls.find((x) => x.url.startsWith('https://discord.com'));
 ok(cs && cd && cs.address === '93.184.216.34', 'both integrations were called, pinned to the vetted address');
 ok(cs.headers['Content-Type'] === 'application/json' && JSON.parse(cs.body).blocks.at(-1).elements[0].url === `https://feedback.test/app#/site/${SD.id}` && cs.body.includes('&lt;!channel&gt; hi &amp; bye'), 'Slack request body is the escaped Block Kit payload');
-ok(JSON.parse(cd.body).allowed_mentions.parse.length === 0 && JSON.parse(cd.body).embeds[0].description === '@everyone <!channel> hi & bye', 'Discord request body: embed with description and no mentions allowed');
+ok(JSON.parse(cd.body).allowed_mentions.parse.length === 0 && JSON.parse(cd.body).embeds[0].description === '@everyone \\<!channel\\> hi & bye', 'Discord request body: embed with description and no mentions allowed');
 const afterList = (await api(A, `sites/${SD.id}/integrations`)).json.integrations;
 ok(afterList.every((i) => i.last_status === 'ok' && i.last_at), 'last delivery status recorded (ok + time)');
 const testRes = await api(A, `integrations/${slack.id}/test`, { method: 'POST', body: {} });
@@ -231,7 +233,7 @@ ok(r.code === 201 && /^whsec_/.test(wh.secret) && !wh.url.includes('/hook'), 'we
 ok((await send(SW, { message: 'hello webhook' })).code === 204, 'feedback submitted');
 let h0 = hits.at(-1);
 ok(h0.headers['x-feedback-event'] === 'feedback.created' && h0.headers['content-type'] === 'application/json', 'X-Feedback-Event and JSON content type sent');
-ok(h0.headers['x-feedback-signature'] === dl.sign(wh.secret, h0.body), 'X-Feedback-Signature verifies against the raw body with the integration secret');
+ok(verifySig(wh.secret, h0.headers['x-feedback-signature'], h0.body), 'X-Feedback-Signature verifies against the raw body with the integration secret');
 const pj = JSON.parse(h0.body);
 ok(pj.event === 'feedback.created' && pj.site.name === 'Webhook site' && pj.feedback.message === 'hello webhook' && pj.feedback.rating === 4 && pj.feedback.page_url === 'https://shop.example.com/cart' && pj.feedback.email === 'ama@example.com', 'payload carries the feedback (page URL without query)');
 ok((await api(A, `sites/${SW.id}/integrations`)).json.integrations[0].last_status === 'ok', 'delivery recorded as ok');
@@ -250,7 +252,7 @@ ok(t1.json.ok === true && hits.at(-1).headers['x-feedback-event'] === 'feedback.
 const rs = await api(A, `integrations/${wh.id}/secret`, { method: 'POST', body: {} });
 ok(/^whsec_/.test(rs.json.secret) && rs.json.secret !== wh.secret, 'secret can be regenerated (shown once)');
 await send(SW);
-ok(hits.at(-1).headers['x-feedback-signature'] === dl.sign(rs.json.secret, hits.at(-1).body) && hits.at(-1).headers['x-feedback-signature'] !== dl.sign(wh.secret, hits.at(-1).body), 'new deliveries are signed with the new secret');
+ok(verifySig(rs.json.secret, hits.at(-1).headers['x-feedback-signature'], hits.at(-1).body) && !verifySig(wh.secret, hits.at(-1).headers['x-feedback-signature'], hits.at(-1).body), 'new deliveries are signed with the new secret');
 delete process.env.FEEDBACK_ALLOW_LOCAL;
 await new Promise((r) => srv.close(r));
 
@@ -269,6 +271,69 @@ ok((await call(owner, { method: 'DELETE', url: `/api/owner/integrations/${iid}`,
 ok((await api(A, `integrations/${iid}`, { method: 'PATCH', headers: { origin: 'https://evil.test' }, body: { enabled: false } })).code === 403, 'cross-origin mutation refused');
 ok((await api(A, `integrations/${iid}`, { method: 'DELETE' })).code === 200 && (await q`SELECT 1 FROM integrations WHERE id = ${iid}`).length === 0, 'owner can delete an integration');
 ok(dl.integrationsAllowed('free') === true, 'plan hook exists (integrationsAllowed) and allows free during phase 1');
+
+console.log('\n-- overview data, search, bulk, install detection');
+const SO = await mk(A, 'Overview site', []);
+ok((await api(A, 'sites')).json.sites.find((x) => x.id === SO.id).installed === false, 'a new site is not "installed" yet');
+await call(config, { url: `/api/w/${SO.public_key}?preview=1`, query: { key: SO.public_key } });
+ok((await api(A, 'sites')).json.sites.find((x) => x.id === SO.id).installed === false, 'the dashboard preview does not count as installed');
+await call(config, { url: `/api/w/${SO.public_key}`, query: { key: SO.public_key } });
+ok((await api(A, 'sites')).json.sites.find((x) => x.id === SO.id).installed === true, 'the first real config request marks the snippet installed');
+const ins = async (msg, rating, daysAgo, extra = {}) => (await q`INSERT INTO feedback (site_id, rating, message, email, page_url, created_at) VALUES (${SO.id}, ${rating}, ${msg}, ${extra.email || null}, ${extra.page || '/'}, now() - ${daysAgo + ' days'}::interval) RETURNING id`)[0].id;
+const f1 = await ins('Checkout is slow', 2, 0, { email: 'ama@example.com', page: '/cart' });
+const f2 = await ins('Love the colours 100%', 5, 1);
+const f3 = await ins('Where is my_order?', 4, 3);
+await ins('Old one', 3, 40);
+let ov = (await api(A, 'sites')).json.sites.find((x) => x.id === SO.id);
+ok(ov.total === 4 && ov.new_count === 4 && ov.avg_rating === 3.5, 'overview: totals and average rating (' + ov.avg_rating + ')');
+ok(ov.series.length === 30 && ov.series.at(-1) === 1 && ov.series.at(-2) === 1 && ov.series.reduce((a, b) => a + b, 0) === 3, 'overview: 30-day series (today last), the 40-day-old item excluded');
+ok(ov.latest_message === 'Checkout is slow' && ov.latest_rating === 2 && ov.latest_at, 'overview: latest message');
+const det = (await api(A, 'sites/' + SO.id)).json;
+ok(det.avg_rating === 3.5 && det.last_at && det.installed === true, 'site detail: average, last feedback, installed');
+const sr = async (term) => (await api(A, `sites/${SO.id}/feedback?q=${encodeURIComponent(term)}`)).json.items.length;
+ok(await sr('checkout') === 1 && await sr('AMA@') === 1 && await sr('/cart') === 1, 'search matches message, email and page, case-insensitively');
+ok(await sr('100%') === 1 && await sr('%') === 1 && await sr('_') === 1 && await sr('m_o') === 0, 'LIKE wildcards in the search term are escaped, not interpreted');
+ok((await api(A, `sites/${SO.id}/feedback?q=%27%3B%20DROP%20TABLE%20feedback%3B--`)).code === 200 && (await q`SELECT count(*)::int n FROM feedback`)[0].n > 0, 'SQL in the search box is just text');
+const bo = (await api(B, 'sites', { method: 'POST', body: { name: 'B site' } })).json;
+const bf = (await q`INSERT INTO feedback (site_id, rating, message) VALUES (${bo.id}, 1, 'b private') RETURNING id`)[0].id;
+let bulk = await api(A, 'feedback/bulk', { method: 'POST', body: { ids: [f1, f2, bf], action: 'done' } });
+ok(bulk.json.count === 2 && (await q`SELECT status FROM feedback WHERE id = ${bf}`)[0].status === 'new', 'bulk mark done changes only the owner\'s own rows (B\'s id ignored)');
+bulk = await api(A, 'feedback/bulk', { method: 'POST', body: { ids: [f2, f3, bf], action: 'delete' } });
+ok(bulk.json.count === 2 && (await q`SELECT 1 FROM feedback WHERE id = ${bf}`).length === 1, 'bulk delete cannot touch another owner\'s feedback');
+ok((await api(A, 'feedback/bulk', { method: 'POST', body: { ids: ['nope'], action: 'delete' } })).code === 400 && (await api(A, 'feedback/bulk', { method: 'POST', body: { ids: [f1], action: 'explode' } })).code === 400, 'bulk validates ids and action');
+ok((await api(A, 'feedback/bulk', { method: 'POST', headers: { origin: 'https://evil.test' }, body: { ids: [f1], action: 'delete' } })).code === 403, 'bulk is CSRF-protected too');
+
+console.log('\n-- theme validation (CSS injection) and bulk limits');
+const { sanitizeTheme } = await import('../lib/site.js');
+const evil = [
+  { color: 'red;}body{display:none' }, { color: '#fff;}body{display:none}' }, { color: 'url(javascript:alert(1))' }, { color: '#12345' }, { color: 'rgb(0,0,0)' },
+  { font: 'Inter";}body{display:none' }, { font: "Inter'; color:red" }, { font: 'Inter;}' }, { font: 'a'.repeat(41) }, { font: 'Inter\nBold' }, { font: '</style><script>' }, { font: '../x' },
+  { radius: '9px;}body{display:none' }, { radius: -1 }, { radius: 29 }, { radius: 1.5 }, { position: 'bottom-right;}x{' }, { position: 'center' }, { mode: 'sepia' }, { icon: '<svg onload=1>' },
+  { label: 'x'.repeat(25) }, { title: 'x'.repeat(61) },
+];
+ok(evil.every((t) => sanitizeTheme(t) === null), 'sanitizeTheme rejects CSS-injection colours, fonts with quotes/semicolons/newlines/markup, out-of-range radius and unknown enums (' + evil.length + ' cases)');
+const good = sanitizeTheme({ color: '#ABC', font: 'Plus Jakarta Sans', radius: 14, position: 'top-left', mode: 'dark', icon: 'smile', label: 'Tell us', title: 'Hi' });
+ok(good && good.color === '#aabbcc' && good.font === 'Plus Jakarta Sans' && !('extra' in good), 'valid theme values pass (colour normalised to 6-digit hex)');
+ok(sanitizeTheme({ color: '#33adff', hax: 'x;}' }).hax === undefined, 'unknown keys are dropped');
+const SB1 = await mk(A, 'Theme site', []);
+for (const t of [{ color: 'red;}body{display:none' }, { font: 'Inter";}' }]) {
+  const rr = await api(A, 'sites/' + SB1.id, { method: 'PATCH', body: { theme: t } });
+  if (rr.code !== 400) ok(false, 'API should refuse theme ' + JSON.stringify(t));
+}
+ok((await q`SELECT theme FROM sites WHERE id = ${SB1.id}`)[0].theme && JSON.stringify((await q`SELECT theme FROM sites WHERE id = ${SB1.id}`)[0].theme) === '{}', 'the API refused them and stored nothing');
+// the widget file: every theme value is checked again before it touches CSS
+const fs = await import('node:fs');
+const src = fs.readFileSync(new URL('../src/widget.js', import.meta.url), 'utf8');
+ok(/\^#\[0-9a-f\]\{6\}\$/i.test(src) && /\^\[A-Za-z0-9 \]\{1,40\}\$/.test(src) && src.includes('encodeURIComponent(f)') && src.includes('Math.min(28') && !/\.innerHTML\s*=\s*[^;]*(theme|cfg|label)/.test(src), 'widget re-validates colour, font and radius, encodes the font URL, and never puts theme text into innerHTML');
+// bulk: ownership across many ids, plus a rate limit
+const SBX = await mk(A, 'Bulk site', []);
+const mine = []; for (let i = 0; i < 5; i++) mine.push((await q`INSERT INTO feedback (site_id, rating, message) VALUES (${SBX.id}, 3, ${'m' + i}) RETURNING id`)[0].id);
+const theirs = (await q`INSERT INTO feedback (site_id, rating, message) VALUES (${bo.id}, 3, 'bob') RETURNING id`)[0].id;
+let bk = await api(A, 'feedback/bulk', { method: 'POST', body: { ids: [...mine, theirs], action: 'delete' } });
+ok(bk.json.count === 5 && (await q`SELECT 1 FROM feedback WHERE id = ${theirs}`).length === 1, 'bulk delete over a mixed list removes only the owner\'s own five');
+ok((await api(A, 'feedback/bulk', { method: 'POST', body: { ids: Array(200).fill(theirs), action: 'delete' } })).code === 400 && (await q`SELECT 1 FROM feedback WHERE id = ${theirs}`).length === 1, 'oversized id lists are refused (size limit) and cannot touch another owner\'s rows');
+let lim = 0; for (let i = 0; i < 70; i++) if ((await api(A, 'feedback/bulk', { method: 'POST', body: { ids: [theirs], action: 'done' } })).code === 429) lim++;
+ok(lim > 0, 'bulk actions are rate limited per owner (429 after 60 a minute)');
 
 console.log('\n-- emails');
 const hostile = { site: { id: 's1', name: 'Shop <script>alert(1)</script> & "co"' }, f: { rating: 3, message: '<img src=x onerror=alert(1)> & <b>bold</b>', email: 'a"><svg onload=1>@x.co', page: 'https://x.co/?"><script>', device: '<i>d</i>', os: '', browser: '' }, link: 'https://feedback.test/app#/site/s1' };

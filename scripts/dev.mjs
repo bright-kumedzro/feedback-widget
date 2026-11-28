@@ -13,10 +13,12 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 export async function startDev({ port = 3100, sitePort = 3200, persist = false, quiet = false } = {}) {
   process.env.APP_URL = `http://localhost:${port}`;
   process.env.SESSION_SECRET ||= 'dev-secret-dev-secret-dev-secret';
+  process.env.SIGNUP ||= 'open';   // local only: open sign-up (production fails closed unless SIGNUP=open or ALLOWED_OWNERS is set)
   const { memSql } = await import('./lib/pg.mjs');
   const { __setSql } = await import('../lib/db.js');
   const { __setMailer } = await import('../lib/mail.js');
-  __setSql(await memSql(persist ? join(root, '.devdb') : undefined));
+  const sql = await memSql(persist ? join(root, '.devdb') : undefined);
+  __setSql(sql);
   const mails = [];
   __setMailer(async (m) => { mails.push({ ...m, at: Date.now() }); if (!quiet) console.log(`[mail] to ${m.to}: ${m.subject}\n${m.text}\n`); });
 
@@ -87,29 +89,33 @@ export async function startDev({ port = 3100, sitePort = 3200, persist = false, 
         mods.set(m.r.file, mods.get(m.r.file) || (await import(pathToFileURL(m.r.file).href)));
         return await mods.get(m.r.file).default(req, res);
       }
-      serveStatic(join(root, 'public'), url.pathname, res);
+      if (!serveStatic(join(root, 'public'), url.pathname, res)) {   // like Vercel: unknown static paths get public/404.html with a 404 status
+        res.statusCode = 404; res.setHeader('Content-Type', MIME['.html']); res.setHeader('Cache-Control', 'no-store');
+        res.end(readFileSync(join(root, 'public', '404.html')));
+      }
     } catch (e) { console.error('dev error', e); if (!res.headersSent) res.statusCode = 500; res.end('error'); }
   });
 
-  const site = createServer((req, res) => serveStatic(join(root, 'scripts', 'testsite'), new URL(req.url, 'http://x').pathname, res));
+  const site = createServer((req, res) => { if (!serveStatic(join(root, 'scripts', 'testsite'), new URL(req.url, 'http://x').pathname, res)) { res.statusCode = 404; res.end('not found'); } });
   await new Promise((r) => app.listen(port, r));
   await new Promise((r) => site.listen(sitePort, r));
-  return { app, site, mails, close: () => Promise.all([new Promise((r) => app.close(r)), new Promise((r) => site.close(r))]) };
+  return { app, site, mails, sql, close: () => Promise.all([new Promise((r) => app.close(r)), new Promise((r) => site.close(r))]) };
 }
 
 function serveStatic(base, pathname, res) {
   let p = decodeURIComponent(pathname);
-  if (p.includes('..')) { res.statusCode = 400; return res.end(); }
+  if (p.includes('..')) { res.statusCode = 400; res.end(); return true; }
   const cands = [p, p + '.html', join(p, 'index.html')];
   for (const c of cands) {
     const f = join(base, c);
     if (existsSync(f) && statSync(f).isFile()) {
       res.setHeader('Content-Type', MIME[extname(f)] || 'application/octet-stream');
       res.setHeader('Cache-Control', 'no-store');
-      return res.end(readFileSync(f));
+      res.end(readFileSync(f));
+      return true;
     }
   }
-  res.statusCode = 404; res.end('not found');
+  return false;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
