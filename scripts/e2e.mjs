@@ -32,7 +32,7 @@ const clickText = (pg, sel, text) => pg.evaluate((s, t) => { const b = [...docum
 try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 860 });
-  page.on('dialog', async (d) => { if (d.type() === 'confirm') await d.accept(); else dialogs.push(d.message()); await d.dismiss().catch(() => {}); });
+  page.on('dialog', async (d) => { dialogs.push(d.type() + ': ' + d.message()); await d.dismiss().catch(() => {}); });
   page.on('pageerror', (e) => { console.log('pageerror', e.message); fails++; });
 
   // 1. landing: demo widget, scripted hero, reduced motion
@@ -398,6 +398,63 @@ try {
   ok((await page.$eval('#card-webhook .st', (e) => e.innerText)).startsWith('Last delivery ok'), 'last delivery status shows ok with a time');
   await page.click('#alert-toggle'); await page.waitForFunction(() => document.querySelector('.toast')?.innerText.includes('Email alerts off'));
   ok(true, 'email alerts live in Integrations and toggle with a toast');
+  // 10b. the shared confirmation dialog (no native pop-ups): New secret and Delete, mouse + keyboard, cancel + confirm
+  {
+    const open = async (card, label) => { await clickText(page, card + ' .integ .btn', label); await page.waitForSelector('.cfm'); };
+    const gone = () => page.waitForFunction(() => !document.querySelector('.cfm') && !document.querySelector('.scrim'));
+    const focusOn = (sel) => page.evaluate((s) => document.activeElement === document.querySelector(s), sel);
+    const trigText = () => page.evaluate(() => document.activeElement.textContent.trim());
+    const WH = '#card-webhook', SL = '#card-slack';
+    await page.type(SL + ' .i-url', 'https://hooks.slack.com/services/T000/B000/XXXX'); await page.click(SL + ' button[type=submit]');
+    await page.waitForSelector(SL + ' .integ');
+    await open(WH, 'New secret');
+    ok(await page.$eval('.cfm', (m) => m.getAttribute('role') === 'alertdialog' && m.getAttribute('aria-modal') === 'true' && m.innerText.includes('Make a new signing secret?') && m.innerText.includes('The old one stops working') && m.innerText.includes('Make new secret') && m.innerText.includes('Cancel')) && !(await page.$eval('#cfm-ok', (b) => b.classList.contains('danger'))) && await page.$eval('#app', (e) => e.inert), 'New secret opens the styled dialog (title, consequence, primary + Cancel), page behind inert, not destructive');
+    ok(await focusOn('#cfm-cancel'), 'focus starts on Cancel');
+    await page.keyboard.press('Tab'); ok(await focusOn('#cfm-ok'), 'Tab moves to the primary button');
+    await page.keyboard.press('Tab'); ok(await focusOn('#cfm-cancel'), 'focus is trapped: Tab from the last button wraps to the first');
+    await page.keyboard.down('Shift'); await page.keyboard.press('Tab'); await page.keyboard.up('Shift'); ok(await focusOn('#cfm-ok'), '...and Shift+Tab from the first wraps to the last');
+    await page.keyboard.press('Escape'); await gone();
+    ok(await trigText() === 'New secret' && !(await page.$eval('#app', (e) => e.inert)), 'Esc cancels and returns focus to the trigger');
+    await open(WH, 'New secret'); await page.mouse.click(5, 5); await gone();
+    ok(await trigText() === 'New secret', 'clicking the backdrop cancels, focus back on the trigger');
+    await open(WH, 'New secret'); await page.click('#cfm-cancel'); await gone();
+    ok(await trigText() === 'New secret' && !(await page.$(WH + ' .secret')), 'Cancel by mouse: no new secret was made');
+    await open(WH, 'New secret'); await page.keyboard.press('Enter'); await gone();
+    ok(!(await page.$(WH + ' .secret')), 'Enter on the focused Cancel cancels (the safe default)');
+    await open(WH, 'New secret'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
+    await page.waitForSelector(WH + ' .secret #secret-value');
+    ok(await page.$eval('#secret-value', (e, o) => /^whsec_/.test(e.firstChild.textContent) && e.firstChild.textContent !== o, secret), 'confirming by keyboard (Tab, Enter) makes a new signing secret, different from the old one');
+    await open(SL, 'Delete');
+    ok(await page.$eval('.cfm', (m) => m.innerText.includes('Delete this integration?') && m.innerText.includes('cannot be undone')) && await page.$eval('#cfm-ok', (b) => b.textContent === 'Delete integration' && b.classList.contains('danger')) && await focusOn('#cfm-cancel'), 'Delete opens the dialog with a destructive "Delete integration" button, focus on Cancel');
+    await shot(page, '15b-confirm-delete-light');
+    await page.keyboard.press('Escape'); await gone();
+    ok(await trigText() === 'Delete' && (await page.$$(SL + ' .integ')).length === 1, 'Esc on Delete leaves the integration in place');
+    await open(SL, 'Delete'); await page.click('#cfm-cancel'); await gone();
+    ok((await page.$$(SL + ' .integ')).length === 1, 'Cancel on Delete leaves the integration in place');
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await open(SL, 'Delete');
+    ok(await page.$eval('#cfm-ok', (b) => { const c = getComputedStyle(b); return c.backgroundColor !== 'rgba(0, 0, 0, 0)' && c.color !== c.backgroundColor; }) && await page.$eval('.cfm', (m) => getComputedStyle(m).backgroundColor === 'rgb(26, 26, 26)'), 'dark theme: the dialog and the destructive button are styled');
+    await shot(page, '15b-confirm-delete-dark');
+    await page.click('#cfm-cancel'); await gone();
+    await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+    await page.waitForFunction(() => !document.querySelector('.toast'), { timeout: 15000 });
+    await page.setViewport({ width: 390, height: 780 });
+    await open(SL, 'Delete');
+    await sleep(450);   // let the sheet finish sliding in
+    ok(await page.$eval('.cfm', (m) => { const r = m.getBoundingClientRect(); return Math.round(r.bottom) === innerHeight && Math.round(r.width) === innerWidth && getComputedStyle(m).borderTopLeftRadius === '20px'; }), 'on a phone the dialog is a bottom sheet, like Add site');
+    await shot(page, '15b-confirm-delete-phone');
+    await page.click('#cfm-cancel'); await gone();
+    await page.setViewport({ width: 1280, height: 860 });
+    await open(SL, 'Delete'); await page.click('#cfm-ok'); await gone();
+    await page.waitForFunction(() => !document.querySelector('#card-slack .integ'));
+    ok(await page.$eval(SL, (c) => c.innerText.includes('Not connected')), 'confirming Delete by mouse removes the integration');
+    await page.type(SL + ' .i-url', 'https://hooks.slack.com/services/T000/B000/YYYY'); await page.click(SL + ' button[type=submit]');
+    await page.waitForSelector(SL + ' .integ');
+    await page.focus(SL + ' .integ .btn.danger'); await page.keyboard.press('Enter'); await page.waitForSelector('.cfm');
+    await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await gone();
+    await page.waitForFunction(() => !document.querySelector('#card-slack .integ'));
+    ok(dialogs.length === 0, 'keyboard path (Enter on Delete, Tab to the primary, Enter) removes it too; no native alert/confirm/prompt ever fired');
+  }
   await new Promise((r) => cap.close(r)); delete process.env.FEEDBACK_ALLOW_LOCAL;
 
   // 11. a site that does not allow the origin: the widget shows its error state

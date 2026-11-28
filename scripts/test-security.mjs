@@ -367,4 +367,15 @@ ok(/status: r\.status/.test(appSrc) && /x\.status === 429 \? 'too-many'/.test(ap
 const nfHtml = readFileSync(new URL('../public/404.html', import.meta.url), 'utf8');
 ok(!/<script(?![^>]*\ssrc="\/theme\.js"><\/script>)/i.test(nfHtml) && !/\son\w+=/i.test(nfHtml) && /not-found\.svg/.test(nfHtml) && /alt=""/.test(nfHtml) && /This page wandered off/.test(nfHtml) && /href="\/app"/.test(nfHtml) && /storyset\.com/.test(nfHtml) && /brightkumedzro\.com/.test(nfHtml), '404.html has no inline script or handlers (CSP) and carries the art, heading, buttons and both attribution links');
 
+// ---- no native browser pop-ups anywhere in public/
+console.log('\n-- no alert(), confirm() or prompt() in public/');
+{
+  const { readdirSync, statSync } = await import('node:fs');
+  const walk = (d) => readdirSync(d).flatMap((n) => { const p = d + '/' + n; return statSync(p).isDirectory() ? walk(p) : [p]; });
+  const root = decodeURIComponent(new URL('../public', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1');
+  const hits = walk(root).filter((f) => /\.(js|mjs|html|svg)$/.test(f)).filter((f) => /(^|[^\w.$])(alert|confirm|prompt)\s*\(|window\.(alert|confirm|prompt)\b/.test(readFileSync(f, 'utf8')));
+  ok(hits.length === 0, 'no alert(, confirm( or prompt( in any file under public/' + (hits.length ? ' (found in ' + hits.join(', ') + ')' : ''));
+  ok(/confirmDialog\(\{ title: 'Delete this integration\?'/.test(appSrc) && /confirmDialog\(\{ title: 'Make a new signing secret\?'/.test(appSrc), 'the two integration confirmations use the shared styled dialog');
+}
+
 console.log('\n' + (bad ? `${bad} FAILED of ${total}` : `all passed (${total})`));

@@ -149,6 +149,40 @@ function signIn(err) {
 const sent = (address) => h('div', { class: 'center' }, lockup('/'), h('h1', {}, 'Check your email. ', h('span', { class: 'rest' }, `If ${address} can sign in, a link is on its way. It works once and expires in 15 minutes.`)),
   h('p', { style: { marginTop: '24px' } }, h('button', { class: 'btn', type: 'button', onclick: () => signIn() }, 'Use a different email')));
 
+// ---------- confirm dialog: one shared, styled replacement for the browser's native confirm box; resolves true only on the primary button
+function confirmDialog({ title, text, confirmLabel, danger = false, trigger = document.activeElement }) {
+  return new Promise((resolve) => {
+    let done = false;
+    const cancel = h('button', { class: 'btn', type: 'button', id: 'cfm-cancel' }, 'Cancel');
+    const ok = h('button', { class: 'btn primary' + (danger ? ' danger' : ''), type: 'button', id: 'cfm-ok' }, confirmLabel);
+    const scrim = h('div', { class: 'scrim' });
+    const modal = h('div', { class: 'modal cfm', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'cfm-title', 'aria-describedby': 'cfm-text' },
+      h('h2', { id: 'cfm-title' }, title), h('p', { id: 'cfm-text', class: 'muted' }, text), h('div', { class: 'cfm-actions' }, cancel, ok));
+    const finish = (val, restore = true) => {
+      if (done) return; done = true;
+      document.removeEventListener('keydown', onKey, true);
+      scrim.remove(); modal.remove(); $app.inert = false; $app.removeAttribute('aria-hidden');
+      if (restore && trigger && trigger.isConnected) trigger.focus();
+      resolve(val);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); return; }
+      if (e.key !== 'Tab') return;
+      if (!modal.contains(document.activeElement)) { e.preventDefault(); cancel.focus(); }
+      else if (e.shiftKey && document.activeElement === cancel) { e.preventDefault(); ok.focus(); }
+      else if (!e.shiftKey && document.activeElement === ok) { e.preventDefault(); cancel.focus(); }
+    };
+    scrim.addEventListener('click', () => finish(false));
+    cancel.addEventListener('click', () => finish(false));
+    ok.addEventListener('click', () => finish(true));
+    document.addEventListener('keydown', onKey, true);
+    onRoute(() => finish(false, false));
+    document.body.append(scrim, modal);
+    $app.inert = true; $app.setAttribute('aria-hidden', 'true');
+    cancel.focus();
+  });
+}
+
 // ---------- add site: a focused two-step dialog over the overview (also opened by the #/new route)
 //   step 1: name + web address (more options closed); step 2: the snippet and a live "Connected" tick. The site is only created on Continue.
 const hostOf = (v) => { v = String(v || '').trim(); if (!v) return ''; try { return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : 'https://' + v).hostname.toLowerCase().replace(/\.$/, ''); } catch { return ''; } };
@@ -581,8 +615,8 @@ async function integrationsTab(body, site) {
           h('div', { class: 'st ' + (i.last_status || 'none') }, h('i'), i.last_status === 'ok' ? `Last delivery ok, ${when(i.last_at)}` : i.last_status === 'failed' ? `Last delivery failed, ${when(i.last_at)}: ${i.last_error || 'error'}` : 'No deliveries yet'),
           h('div', { class: 'row' },
             h('button', { class: 'btn sm', type: 'button', onclick: async (e) => { e.target.disabled = true; try { const r = await api(`integrations/${i.id}/test`, { method: 'POST', body: {} }); toast(r.ok ? 'Test sent' : 'Test failed: ' + r.error); } catch (x) { toast(x.message); } load(); } }, 'Send test'),
-            kind === 'webhook' ? h('button', { class: 'btn sm', type: 'button', onclick: async () => { if (!confirm('Make a new signing secret? The old one stops working.')) return; try { const r = await api(`integrations/${i.id}/secret`, { method: 'POST', body: {} }); secretCard(kind, 'New signing secret', r.secret); load(); } catch (x) { toast(x.message); } } }, 'New secret') : null,
-            h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { if (!confirm('Delete this integration?')) return; try { await api('integrations/' + i.id, { method: 'DELETE' }); load(); } catch (x) { toast(x.message); } } }, 'Delete')))),
+            kind === 'webhook' ? h('button', { class: 'btn sm', type: 'button', onclick: async (e) => { if (!(await confirmDialog({ title: 'Make a new signing secret?', text: 'The old one stops working right away.', confirmLabel: 'Make new secret', trigger: e.currentTarget }))) return; try { const r = await api(`integrations/${i.id}/secret`, { method: 'POST', body: {} }); secretCard(kind, 'New signing secret', r.secret); load(); } catch (x) { toast(x.message); } } }, 'New secret') : null,
+            h('button', { class: 'btn sm danger', type: 'button', onclick: async (e) => { if (!(await confirmDialog({ title: 'Delete this integration?', text: 'Feedback will stop being sent to it. This cannot be undone.', confirmLabel: 'Delete integration', danger: true, trigger: e.currentTarget }))) return; try { await api('integrations/' + i.id, { method: 'DELETE', body: {} }); load(); } catch (x) { toast(x.message); } } }, 'Delete')))),
         h('form', { onsubmit: async (e) => { e.preventDefault(); err.textContent = ''; try { const r = await api(`sites/${site.id}/integrations`, { method: 'POST', body: { kind, url: url.value } }); if (r.secret) secretCard(kind, 'Signing secret for the new webhook', r.secret); load(); } catch (x) { err.textContent = x.message; } } },
           h('div', { class: 'addrow' }, url, h('button', { class: 'btn primary sm', type: 'submit' }, mine.length ? 'Add another' : 'Connect')), h('p', { class: 'hint' }, k.hint), err),
         kind === 'webhook' ? h('details', { class: 'verify' }, h('summary', {}, 'How to verify the signature'), h('p', { class: 'hint' }, 'The header is signed with your secret over the timestamp and the exact body, so a captured request cannot be replayed later.'), codeBlock(VERIFY_SAMPLE)) : null);
