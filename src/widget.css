@@ -5,6 +5,10 @@
 .w{--c:#33adff;--t:#050505;--a:#161616;--at:#fff;--r:14px;--bg:#fff;--fg:#161616;--mu:#5f5f5c;--bd:#e6e5e1;--in:#fafafa;--er:#b91c1c;font:14px/1.45 var(--f,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif);color:var(--fg);-webkit-text-size-adjust:100%}
 .w.d{--er:#fca5a5}
 button,input,textarea{font:inherit;color:inherit}
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 40%,var(--bg)) transparent}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--fg) 40%,var(--bg));border-radius:9px;border:2px solid transparent;background-clip:padding-box}
+@media(forced-colors:active){*{scrollbar-width:auto;scrollbar-color:auto}}
 :focus-visible{outline:2px solid var(--a);outline-offset:2px}
 textarea:focus-visible,input:focus-visible{outline-offset:-1px}
 .sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}

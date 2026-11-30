@@ -54,6 +54,13 @@
 :root[data-theme="light"] { color-scheme: light; }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
+/* Themed scrollbars: native scrolling, styled from the theme tokens (light + dark). Phones keep their overlay bars. */
+html, * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 38%, var(--bg)) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
+*::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ink) 38%, var(--bg)); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--ink) 58%, var(--bg)); background-clip: padding-box; }
+@media (forced-colors: active) { html, * { scrollbar-width: auto; scrollbar-color: auto; } *::-webkit-scrollbar { width: auto; height: auto; } }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; background: var(--grain); opacity: var(--grain-op); mix-blend-mode: var(--grain-blend); }
 body > * { position: relative; z-index: 1; }
