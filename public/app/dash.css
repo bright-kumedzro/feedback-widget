@@ -128,7 +128,8 @@ a.scard:hover { border-color: var(--line2); background: var(--surface2); transfo
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .swatches button { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--line2); cursor: pointer; padding: 0; transition: transform .12s; }
 .swatches button:hover { transform: scale(1.1); } .swatches button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--ink); }
-.swatches .custom { display: inline-flex; align-items: center; gap: 8px; margin-left: 6px; }
+.swatches .custom { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: 6px; }
+.swatches .linkbtn { width: auto; height: auto; border: 0; border-radius: 0; box-shadow: none; transform: none; white-space: nowrap; }
 .swatches input[type=color] { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .swatches input[type=color]::-webkit-color-swatch-wrapper { padding: 0; } .swatches input[type=color]::-webkit-color-swatch { border: 2px solid var(--line2); border-radius: 50%; }
 .swatches .hex { width: 104px; padding: 7px 11px; font-size: 13px; border-radius: 999px; }
