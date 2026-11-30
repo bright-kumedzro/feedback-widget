@@ -178,7 +178,7 @@ try {
   await cust.keyboard.press('Tab');
   ok(await sr((r) => r.activeElement?.classList.contains('rb')), 'Tab from the heading reaches the faces');
   await cust.keyboard.press('ArrowRight'); await cust.keyboard.press('ArrowRight'); await cust.keyboard.press('ArrowRight'); await cust.keyboard.press('ArrowRight');
-  ok(await sr((r) => r.querySelector('.rb[aria-checked=true]')?.getAttribute('aria-label') === 'Love it' && r.querySelector('.wd').textContent === 'Love it' && !r.querySelector('.go').disabled), 'arrow keys pick a face, its word shows under it and Send enables');
+  ok(await sr((r) => r.querySelector('.rb[aria-checked=true]')?.getAttribute('aria-label') === 'Great' && r.querySelector('.wd').textContent === 'Great' && !r.querySelector('.go').disabled), 'arrow keys pick a face, its word shows under it and Send enables');
   await cust.keyboard.down('Shift'); await cust.keyboard.press('Tab'); await cust.keyboard.press('Tab'); await cust.keyboard.up('Shift');
   ok(await sr((r) => r.querySelector('.p').contains(r.activeElement)), 'focus stays inside the panel when tabbing backwards');
   await cust.keyboard.press('Escape');
@@ -772,7 +772,7 @@ try {
   const I = (async () => {   // host hooks: --feedback-launcher: hidden takes the bubble with it; --feedback-offset lifts it
     const pg = await nPage(kSub, { init: () => { document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = ':root{--feedback-launcher:hidden;--feedback-offset:56px}'; document.head.appendChild(s); }); } });
     await bubbleOn(pg);
-    const st = await W(pg, (r) => { const t = r.querySelector('.tz'), l = r.querySelector('.l').getBoundingClientRect(); return { vis: getComputedStyle(t).visibility, lvis: getComputedStyle(r.querySelector('.l')).visibility, gap: innerHeight - l.bottom }; });
+    const st = await W(pg, (r) => { const t = r.querySelector('.tz'), l = r.querySelector('.dk').getBoundingClientRect(); return { vis: getComputedStyle(t).visibility, lvis: getComputedStyle(r.querySelector('.l')).visibility, gap: innerHeight - l.bottom }; });
     ok(st.vis === 'hidden' && st.lvis === 'hidden', '--feedback-launcher: hidden hides the teaser bubble too (' + JSON.stringify(st) + ')');
     ok(Math.abs(st.gap - 72) < 1, '--feedback-offset lifts the launcher (and the bubble with it) by 56 px (gap ' + st.gap + ')');
     await pg.close2();
@@ -816,15 +816,15 @@ try {
   await W(op, (r) => r.querySelector('.l').click()); await sleep(1700);
   const reach = (pg) => W(pg, (r) => { const v = (e) => { const b = e.getBoundingClientRect(); return b.height > 4 && getComputedStyle(e).visibility === 'visible'; }; return { msg: v(r.querySelector('#m')), mail: v(r.querySelector('#e')), go: v(r.querySelector('.go')), jn: v(r.querySelector('.jn')), sub: r.querySelector('.sb').textContent, title: r.querySelector('.ti').textContent }; });
   let rv = await reach(op);
-  ok(!rv.msg && !rv.mail && !rv.go && rv.jn && rv.title === "How's it going?" && rv.sub.length > 5, 'open: a warm title and subline, faces first; the message, email and send are not reachable yet');
+  ok(!rv.msg && !rv.mail && !rv.go && rv.jn && rv.title === 'Send feedback' && rv.sub.length > 5, 'open: a warm title and subline, faces first; the message, email and send are not reachable yet');
   await shot(op, '17-open-before');
   const placeholders = [];
   for (const v of [1, 3, 5]) { await W(op, (r, v) => r.querySelector('.rb[data-v="' + v + '"]').click(), v); placeholders.push(await W(op, (r) => r.querySelector('#m').placeholder)); }
-  ok(placeholders.join('|') === 'What went wrong?|What would make it better?|What did you love?', 'the message prompt follows the rating (' + placeholders.join(' / ') + ')');
+  ok(placeholders.join('|') === 'What went wrong? (optional)|What would make it better? (optional)|What made you pick that? (optional)', 'the message prompt follows the rating (' + placeholders.join(' / ') + ')');
   await sleep(700); rv = await reach(op);
   ok(rv.msg && rv.mail && rv.go && !rv.jn, 'after a face is picked the message, email and send slide open (and the "just write a message" link goes away)');
-  const faces = await W(op, (r) => [...r.querySelectorAll('.rb')].map((b) => ({ c: b.getAttribute('aria-checked'), o: getComputedStyle(b).opacity })));
-  ok(faces.filter((f) => f.c === 'true').length === 1 && faces.find((f) => f.c === 'true').o === '1' && faces.filter((f) => f.c === 'false').every((f) => +f.o < 1), 'the chosen face stays bright, the others soften');
+  const faces = await W(op, (r) => [...r.querySelectorAll('.rb')].map((b) => ({ c: b.getAttribute('aria-checked'), o: getComputedStyle(b).opacity, ring: getComputedStyle(b.querySelector('.rn')).display, nm: getComputedStyle(b.querySelector('.nm')).display })));
+  ok(faces.filter((f) => f.c === 'true').length === 1 && faces.find((f) => f.c === 'true').ring === 'block' && faces.find((f) => f.c === 'true').nm === 'block' && faces.filter((f) => f.c === 'false').every((f) => f.ring === 'none' && f.nm === 'none' && f.o === '1'), 'the chosen face gets the scribbled ring and its name; the others stay as they were (flat, no dimming)');
   await shot(op, '18-open-after-face');
   await op.close2();
 

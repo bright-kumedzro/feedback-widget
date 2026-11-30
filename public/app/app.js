@@ -1,9 +1,10 @@
 // The dashboard. Plain JS, no framework. Feedback is untrusted input: everything from the server goes through textContent
 // or setAttribute via h(), never innerHTML. The only innerHTML is the static icon markup below.
 import { SCALE } from './scale.js';
+import { faceSvg, EMOJI } from './faces.js';
 
 const $app = document.getElementById('app');
-const DEFAULT_THEME = { color: '#33adff', font: '', position: 'bottom-right', label: 'Feedback', icon: 'chat', radius: 14, mode: 'auto', title: "How's it going?", nudge: 'subtle', teaser: '' };
+const DEFAULT_THEME = { color: '#33adff', colorDark: '', font: '', position: 'bottom-right', label: 'Feedback', icon: 'face', faces: 'hand', radius: 14, mode: 'auto', title: 'Send feedback', nudge: 'subtle', teaser: '' };
 const SWATCHES = ['#33adff', '#7c3aed', '#16a34a', '#f59e0b', '#ef4444', '#ec4899', '#0c0c0c', '#f4f4f5'];
 const FONTS = ['Inter', 'Plus Jakarta Sans', 'DM Sans', 'Poppins', 'Nunito', 'Work Sans', 'Manrope', 'Outfit', 'Space Grotesk', 'Sora', 'Lexend', 'Rubik', 'Raleway', 'Montserrat', 'Lora', 'Merriweather', 'Playfair Display', 'DM Serif Display', 'Caveat', 'JetBrains Mono'];
 
@@ -532,19 +533,24 @@ function widgetTab(body, site) {
     const sw = SWATCHES.map((c) => h('button', { type: 'button', style: { background: c }, 'aria-label': 'Colour ' + c, 'aria-pressed': String(theme.color === c), 'data-color': c, onclick: () => { set('color', c); hex.value = c; picker.value = c; sw.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.color === c))); checkContrast(); } }));
     const picker = h('input', { type: 'color', value: theme.color, 'aria-label': 'Custom colour', oninput: (e) => { set('color', e.target.value); hex.value = e.target.value; sw.forEach((b) => b.setAttribute('aria-pressed', 'false')); checkContrast(); } });
     const hex = h('input', { type: 'text', class: 'hex', id: 'c-hex', value: theme.color, maxlength: 7, 'aria-label': 'Colour hex code', oninput: (e) => { if (/^#[0-9a-f]{6}$/i.test(e.target.value)) { set('color', e.target.value.toLowerCase()); picker.value = theme.color; sw.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.color === theme.color))); checkContrast(); } } });
+    const cdPick = h('input', { type: 'color', value: theme.colorDark || theme.color, 'aria-label': 'Dark mode colour', oninput: (e) => { set('colorDark', e.target.value); cdHex.value = e.target.value; } });
+    const cdHex = h('input', { type: 'text', class: 'hex', id: 'cd-hex', value: theme.colorDark || '', maxlength: 7, placeholder: 'Same colour', oninput: (e) => { const v = e.target.value.trim(); if (!v) set('colorDark', ''); else if (/^#[0-9a-f]{6}$/i.test(v)) { set('colorDark', v.toLowerCase()); cdPick.value = theme.colorDark; } } });
     const seg = (key, opts) => { const bs = opts.map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String(theme[key] === v), 'data-v': v, onclick: () => { set(key, v); bs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))); if (key === 'mode') checkContrast(); } }, l)); return h('div', { class: 'seg', role: 'group' }, bs); };
     // fonts, each in its own face
     const fsearch = h('input', { type: 'search', placeholder: 'Search fonts, or type any Google Font name', id: 'c-font', 'aria-label': 'Search fonts', value: '' });
     const fl = h('div', { class: 'fl' });
     const drawFonts = () => {
       const q = fsearch.value.trim().toLowerCase();
-      const all = [['', 'System default'], ...FONTS.map((f) => [f, f])].filter(([, n]) => !q || n.toLowerCase().includes(q));
+      const all = [['', 'Match my site'], ...FONTS.map((f) => [f, f])].filter(([, n]) => !q || n.toLowerCase().includes(q));
       fl.replaceChildren(...all.map(([v, n]) => h('button', { type: 'button', style: { fontFamily: v ? `"${v}", system-ui` : 'system-ui' }, 'aria-pressed': String(theme.font === v), onclick: () => { set('font', v); drawFonts(); } }, n, h('small', {}, theme.font === v ? 'Selected' : ''))));
       if (q && !all.length && /^[A-Za-z0-9 ]{2,50}$/.test(fsearch.value.trim())) fl.append(h('button', { type: 'button', onclick: () => { set('font', fsearch.value.trim()); drawFonts(); } }, `Use "${fsearch.value.trim()}" from Google Fonts`));
     };
     fsearch.addEventListener('input', drawFonts); drawFonts();
     const iconChoice = (v, label, path) => h('button', { type: 'button', class: 'choice', 'aria-pressed': String(theme.icon === v), 'data-v': v, onclick: (e) => { set('icon', v); controls.querySelectorAll('.choice').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))); } },
-      h('span', { class: 'pv-pill', style: { '--c': theme.color } }, path ? (() => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = path; return s; })() : null, 'Aa'), label);
+      h('span', { class: 'pv-pill', style: { '--c': theme.color } }, path === 'face' ? faceSvg('hand', 3) : path ? (() => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = path; return s; })() : null, 'Aa'), label);
+    const FACE_HINT = { hand: 'Five small faces drawn by hand, in your text colour. The picked one turns your button colour and gets a scribbled ring.', clean: 'The same five faces as clean geometric lines.', emoji: "The visitor's own system emoji, so they look native on every device.", none: 'No faces. Visitors just write a message.' };
+    const faceChoice = (v, label) => h('button', { type: 'button', class: 'choice fchoice', 'aria-pressed': String(theme.faces === v), 'data-v': v, onclick: () => { set('faces', v); controls.querySelectorAll('.fchoice').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))); controls.querySelector('#faces-hint').textContent = FACE_HINT[v]; } },
+      h('span', { class: 'fprev' + (v === 'emoji' ? ' em' : '') }, v === 'none' ? h('span', { class: 'nobox' }, 'Aa') : [0, 1, 2, 3, 4].map((i) => (v === 'emoji' ? h('span', { class: 'e' }, EMOJI[i]) : faceSvg(v, i)))), label);
     const corner = (v) => h('button', { type: 'button', class: { 'top-left': 'tl', 'top-right': 'tr', 'bottom-left': 'bl', 'bottom-right': 'br' }[v], 'aria-label': v.replace('-', ' '), 'aria-pressed': String(theme.position === v), 'data-v': v, onclick: () => { set('position', v); controls.querySelectorAll('.corners button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))); } });
     const NUDGE = { off: 'Nothing moves. The button just sits there.', subtle: 'One gentle wiggle and a small bubble a few seconds after the page loads, then two quiet wiggles.', playful: 'A livelier wiggle with a soft pulse, and the bubble shows twice.' };
     const nudgeHint = h('p', { class: 'hint', id: 'nudge-hint' }, NUDGE[theme.nudge]);
@@ -555,12 +561,16 @@ function widgetTab(body, site) {
     controls.replaceChildren(
       h('div', { class: 'sec' }, h('h3', {}, 'Brand'),
         h('div', { class: 'field' }, h('label', { class: 'f' }, 'Colour'), h('div', { class: 'swatches' }, sw, h('span', { class: 'custom' }, picker, hex)), warn),
-        h('div', { class: 'field' }, h('label', { class: 'f' }, 'Font'), h('div', { class: 'fontbox' }, fsearch, fl), h('p', { class: 'hint', id: 'font-note' }, 'Custom fonts load from Google Fonts, so the browsers of your visitors contact Google to fetch them. System default makes no extra request.')),
-        h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f' }, 'Panel theme'), seg('mode', [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']]))),
+        h('div', { class: 'field' }, h('label', { class: 'f', for: 'cd-hex' }, 'Button colour in dark mode ', h('small', { class: 'muted' }, '(optional)')), h('div', { class: 'swatches' }, h('span', { class: 'custom', style: { marginLeft: 0 } }, cdPick, cdHex, h('button', { class: 'linkbtn', type: 'button', id: 'cd-clear', onclick: () => { cdHex.value = ''; set('colorDark', ''); } }, 'Use the colour above'))), h('p', { class: 'hint' }, 'Used for the button and accents when the page is dark, for example a light button on a dark site. Leave empty to keep one colour.')),
+        h('div', { class: 'field' }, h('label', { class: 'f' }, 'Font'), h('div', { class: 'fontbox' }, fsearch, fl), h('p', { class: 'hint', id: 'font-note' }, 'Match my site uses your page\'s own font and makes no extra request. A custom font loads from Google Fonts, so the browsers of your visitors contact Google to fetch it.')),
+        h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f' }, 'Panel theme'), seg('mode', [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match page']]))),
       h('div', { class: 'sec' }, h('h3', {}, 'Button'),
         h('div', { class: 'field' }, h('label', { class: 'f', for: 'c-label' }, 'Label'), h('input', { type: 'text', id: 'c-label', maxlength: 24, value: theme.label, oninput: (e) => set('label', e.target.value) })),
-        h('div', { class: 'field' }, h('label', { class: 'f' }, 'Icon'), h('div', { class: 'choices' }, iconChoice('chat', 'Chat', P.chat), iconChoice('smile', 'Smile', P.smile), iconChoice('none', 'No icon', null))),
+        h('div', { class: 'field' }, h('label', { class: 'f' }, 'Icon'), h('div', { class: 'choices' }, iconChoice('face', 'Hand-drawn smile', 'face'), iconChoice('chat', 'Chat', P.chat), iconChoice('smile', 'Round smile', P.smile), iconChoice('none', 'No icon', null))),
         h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f' }, 'Position'), h('div', { class: 'corners', role: 'group', 'aria-label': 'Button position' }, corner('top-left'), corner('top-right'), corner('bottom-left'), corner('bottom-right')))),
+      h('div', { class: 'sec', id: 'faces-sec' }, h('h3', {}, 'Faces'),
+        h('div', { class: 'field', style: { marginBottom: 0 } }, h('label', { class: 'f', id: 'faces-lb' }, 'Face style'), h('div', { class: 'choices faces', role: 'group', 'aria-labelledby': 'faces-lb' }, faceChoice('hand', 'Hand-drawn'), faceChoice('clean', 'Clean lines'), faceChoice('emoji', 'Emoji'), faceChoice('none', 'No faces')),
+          h('p', { class: 'hint', id: 'faces-hint' }, FACE_HINT[theme.faces] || FACE_HINT.hand))),
       h('div', { class: 'sec', id: 'nudge-sec' }, h('h3', {}, 'Attention nudge'),
         h('p', { class: 'muted small', style: { margin: '-6px 0 14px' } }, 'While the button is closed it can say hello. A few times per page view at most, and it stops as soon as someone hovers, taps or opens it. Nothing is stored on visitor devices.'),
         h('div', { class: 'field' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'Attention nudge', id: 'nudge-seg' }, nbs), nudgeHint),

@@ -310,6 +310,9 @@ const evil = [
   { font: 'Inter";}body{display:none' }, { font: "Inter'; color:red" }, { font: 'Inter;}' }, { font: 'a'.repeat(41) }, { font: 'Inter\nBold' }, { font: '</style><script>' }, { font: '../x' },
   { radius: '9px;}body{display:none' }, { radius: -1 }, { radius: 29 }, { radius: 1.5 }, { position: 'bottom-right;}x{' }, { position: 'center' }, { mode: 'sepia' }, { icon: '<svg onload=1>' },
   { label: 'x'.repeat(25) }, { title: 'x'.repeat(61) },
+  // face style and the dark-mode colour: enums and hex only
+  { faces: 'wild' }, { faces: 'Hand' }, { faces: '' }, { faces: true }, { faces: null }, { faces: ['hand'] }, { faces: 'hand;}body{display:none' }, { faces: 'url(javascript:alert(1))' }, { faces: '<svg onload=1>' }, { faces: '__proto__' },
+  { colorDark: 'red;}body{display:none' }, { colorDark: 'url(https://evil.test/x)' }, { colorDark: 'red' }, { colorDark: '#12345' }, { colorDark: '#fff;}body{display:none}' }, { colorDark: 'rgb(0,0,0)' }, { colorDark: '#gggggg' }, { colorDark: '</style><script>' }, { colorDark: 0 },
   { nudge: 'wild' }, { nudge: 'Subtle' }, { nudge: '' }, { nudge: true }, { nudge: 1 }, { nudge: ['off'] }, { nudge: null }, { nudge: 'subtle;}body{display:none' }, { nudge: '<img src=x onerror=1>' }, { nudge: 'constructor' }, { nudge: '__proto__' },
   { teaser: 'x'.repeat(41) }, { teaser: '👋'.repeat(21) },
 ];
@@ -324,7 +327,15 @@ ok(sanitizeTheme({ teaser: '  hi\n\u0000there  ' }).teaser === 'hithere', 'tease
 ok(sanitizeTheme({ teaser: '<img src=x onerror=alert(1)>' }).teaser === '<img src=x onerror=alert(1)>' && sanitizeTheme({ teaser: '</style><script>a' }).teaser === '</style><script>a', 'teaser markup is kept as plain text, never interpreted');
 ok(Object.keys(sanitizeTheme({ nudge: 'off', teaser: 'a', __proto__: { x: 1 } })).sort().join() === 'nudge,teaser', 'only known keys come out');
 const { DEFAULT_THEME } = await import('../lib/site.js');
-ok(DEFAULT_THEME.nudge === 'subtle' && DEFAULT_THEME.teaser === '' && DEFAULT_THEME.title === "How's it going?", 'defaults: subtle nudge, default teaser, warm title');
+ok(DEFAULT_THEME.nudge === 'subtle' && DEFAULT_THEME.teaser === '' && DEFAULT_THEME.title === 'Send feedback', 'defaults: subtle nudge, default teaser, plain title');
+ok(DEFAULT_THEME.faces === 'hand' && DEFAULT_THEME.icon === 'face' && DEFAULT_THEME.colorDark === '', 'defaults: hand-drawn faces, the face icon, no separate dark colour');
+for (const f of ['hand', 'clean', 'emoji', 'none']) ok(sanitizeTheme({ faces: f }).faces === f, 'faces "' + f + '" is accepted');
+ok(sanitizeTheme({ icon: 'face' }).icon === 'face' && sanitizeTheme({ icon: 'chat' }).icon === 'chat', 'icon "face" is accepted and the old icons still work');
+ok(sanitizeTheme({ colorDark: '#33ADFF' }).colorDark === '#33adff' && sanitizeTheme({ colorDark: '#F4F' }).colorDark === '#ff44ff' && sanitizeTheme({ colorDark: '' }).colorDark === '' && sanitizeTheme({ colorDark: null }).colorDark === '', 'colorDark: hex is normalised, empty or null clears it');
+ok(Object.keys(sanitizeTheme({ faces: 'clean', colorDark: '#f4f4f5', hax: 1 })).sort().join() === 'colorDark,faces', 'faces and colorDark are known keys, unknown ones are still dropped');
+ok(sanitizeTheme({ color: '#33adff' }).faces === undefined, 'an old theme without faces stays without it (the widget treats that as hand-drawn)');
+const { DEMO } = await import('../api/w/[key].js');
+ok(DEMO.theme.faces === 'hand' && DEMO.theme.icon === 'face' && sanitizeTheme(DEMO.theme) !== null, 'the demo config uses hand-drawn faces and passes the same validation');
 const SB1 = await mk(A, 'Theme site', []);
 for (const t of [{ color: 'red;}body{display:none' }, { font: 'Inter";}' }, { nudge: 'wild' }, { teaser: 'x'.repeat(41) }]) {
   const rr = await api(A, 'sites/' + SB1.id, { method: 'PATCH', body: { theme: t } });

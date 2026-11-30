@@ -5,7 +5,7 @@ if (demo) {
   const $ = (id) => document.getElementById(id);
   const browser = demo.querySelector('.browser'), page = demo.querySelector('.page');
   const cursor = $('d-cursor'), faces = [...$('d-faces').children], word = $('d-word'), typed = $('d-typed'), text = $('d-text'), send = $('d-send'), launch = $('d-launch');
-  const WORDS = ['Awful', 'Poor', 'Okay', 'Good', 'Love it'];
+  const WORDS = ['Bad', 'Poor', 'Okay', 'Good', 'Great'];
   const MESSAGE = 'Love the kente stole. Checkout was slow on MTN data though.';
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let paused = false, running = true;

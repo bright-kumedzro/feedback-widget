@@ -141,6 +141,11 @@ a.scard:hover { border-color: var(--line2); background: var(--surface2); transfo
 .choice { appearance: none; display: grid; gap: 6px; justify-items: center; padding: 12px 16px; min-width: 88px; border-radius: 14px; border: 1px solid var(--line2); background: var(--bg); color: var(--soft); cursor: pointer; font: 600 12px "Plus Jakarta Sans"; transition: all .15s; }
 .choice:hover { color: var(--ink); } .choice[aria-pressed=true] { border-color: var(--accent); color: var(--ink); box-shadow: 0 0 0 3px var(--ring); }
 .choice .pv-pill { height: 26px; padding: 0 12px; border-radius: 999px; background: var(--c, var(--accent)); color: var(--t, var(--on-accent)); display: inline-flex; align-items: center; gap: 5px; font-size: 11px; } .choice .pv-pill svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.choices.faces .choice { min-width: 0; flex: 1 1 150px; }
+.fprev { display: flex; gap: 5px; align-items: center; justify-content: center; height: 26px; color: var(--ink); }
+.fprev .fc { width: 22px; height: 22px; overflow: visible; } .fprev .fc path, .fprev .fc circle, .pv-pill .fc path { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; } .fprev .fc .dt, .pv-pill .fc .dt { stroke-width: 3.8; }
+.fprev.em .e { font-size: 17px; line-height: 1; } .fprev .nobox { display: block; min-width: 96px; text-align: left; padding: 4px 8px; border: 1px solid var(--line2); border-radius: 8px; color: var(--mute); font-weight: 500; }
+.choice .pv-pill .fc { width: 14px; height: 14px; }
 .corners { position: relative; width: 168px; height: 108px; border: 1px solid var(--line2); border-radius: 12px; background: var(--bg); }
 .corners button { position: absolute; width: 36px; height: 20px; border-radius: 999px; border: 1px solid var(--line2); background: var(--surface3); cursor: pointer; padding: 0; transition: all .15s; }
 .corners button:hover { border-color: var(--accent); } .corners button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); }

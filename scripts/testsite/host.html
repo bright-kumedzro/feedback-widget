@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sample host page</title>
+  <!-- A stand-in for any website, styled from the query string (bg, fg, font, name, line, key, color): used by scripts/e2e-redesign.mjs to check that the widget blends in. -->
+  <style>
+    body { margin: 0; }
+    body.dk { background: #121212 !important; color: #ececec !important; }
+    main { max-width: 720px; margin: 0 auto; padding: 56px 24px; }
+    h1 { font-size: 40px; line-height: 1.15; margin: 0 0 12px; font-weight: 600; }
+    p { font-size: 18px; line-height: 1.5; opacity: .7; max-width: 560px; }
+    nav { display: flex; gap: 20px; font-size: 14px; opacity: .7; margin-bottom: 56px; }
+    .row { display: flex; gap: 12px; margin-top: 28px; }
+    .card { flex: 1; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 14px; padding: 16px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <nav><b id="n1"></b><span>Work</span><span>About</span><span>Contact</span></nav>
+    <h1 id="n2"></h1><p id="ln"></p>
+    <div class="row"><div class="card"><b>Kente stole</b><br>GH₵ 450</div><div class="card"><b>Adinkra tote</b><br>GH₵ 120</div><div class="card"><b>Bonwire cap</b><br>GH₵ 85</div></div>
+  </main>
+  <script>
+    var p = new URLSearchParams(location.search), b = document.body.style;
+    if (p.get('bg')) b.background = p.get('bg');
+    if (p.get('fg')) b.color = p.get('fg');
+    if (p.get('font')) b.fontFamily = p.get('font');
+    document.getElementById('n1').textContent = document.getElementById('n2').textContent = p.get('name') || 'Sample page';
+    document.getElementById('ln').textContent = p.get('line') || '';
+    var s = document.createElement('script');
+    s.src = 'http://localhost:' + (Number(location.port) - 100) + '/w.js'; s.async = true; s.setAttribute('data-site', p.get('key') || 'demo');
+    if (p.get('color')) s.setAttribute('data-color', p.get('color'));
+    document.body.appendChild(s);
+  </script>
+</body>
+</html>
